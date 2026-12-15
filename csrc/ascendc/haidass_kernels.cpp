@@ -268,6 +268,8 @@ public:
         this->rows = rows;
         this->eps = eps;
         this->firstLayer = firstLayer;
+        this->fuseKvCache = false;
+        this->maxLen = 0;
         pipe.InitBuffer(rawInputBuffer, QKV_WIDTH * sizeof(bfloat16_t));
         pipe.InitBuffer(previous1InputBuffer, QKV_WIDTH * sizeof(bfloat16_t));
         pipe.InitBuffer(previous2InputBuffer, QKV_WIDTH * sizeof(bfloat16_t));
@@ -287,6 +289,16 @@ public:
         pipe.InitBuffer(sinBuffer, ROPE_HALF * sizeof(float));
         pipe.InitBuffer(v0Buffer, VALUE_WIDTH * sizeof(float));
         pipe.InitBuffer(outputBuffer, QKV_WIDTH * sizeof(float));
+    }
+
+    __aicore__ inline void InitKvCache(
+        GM_ADDR kCache, GM_ADDR vCache, GM_ADDR stepPos, uint32_t maxLen)
+    {
+        kCacheGm.SetGlobalBuffer((__gm__ bfloat16_t*)kCache);
+        vCacheGm.SetGlobalBuffer((__gm__ bfloat16_t*)vCache);
+        stepPosGm.SetGlobalBuffer((__gm__ int64_t*)stepPos);
+        this->maxLen = maxLen;
+        this->fuseKvCache = true;
     }
 
     __aicore__ inline void Process()
@@ -320,6 +332,8 @@ public:
         PipeBarrier<PIPE_ALL>();
         const float mix0 = ToFloat(valueMixGm.GetValue(0));
         const float mix1 = ToFloat(valueMixGm.GetValue(1));
+        const uint64_t cachePosition = fuseKvCache ?
+            (uint64_t)stepPosGm.GetValue(0) : 0;
         for (uint32_t row = GetBlockIdx(); row < rows; row += GetBlockNum()) {
             DataCopy(rawInput, rawGm[(uint64_t)row * QKV_WIDTH], QKV_WIDTH);
             DataCopy(previous1Input,
@@ -351,7 +365,19 @@ public:
             PipeBarrier<PIPE_ALL>();
             Cast(outputInput, output, RoundMode::CAST_RINT, QKV_WIDTH);
             PipeBarrier<PIPE_ALL>();
-            DataCopy(outputGm[(uint64_t)row * QKV_WIDTH], outputInput, QKV_WIDTH);
+            if (fuseKvCache) {
+                DataCopy(outputGm[(uint64_t)row * VALUE_WIDTH], outputInput, VALUE_WIDTH);
+                for (uint32_t head = 0; head < 8; ++head) {
+                    const uint64_t cacheOffset =
+                        (((uint64_t)row * 8 + head) * maxLen + cachePosition) * HEAD_DIM;
+                    DataCopy(kCacheGm[cacheOffset],
+                             outputInput[VALUE_WIDTH + head * HEAD_DIM], HEAD_DIM);
+                    DataCopy(vCacheGm[cacheOffset],
+                             outputInput[2 * VALUE_WIDTH + head * HEAD_DIM], HEAD_DIM);
+                }
+            } else {
+                DataCopy(outputGm[(uint64_t)row * QKV_WIDTH], outputInput, QKV_WIDTH);
+            }
             if (firstLayer) {
                 DataCopy(v0Gm[(uint64_t)row * VALUE_WIDTH],
                          outputInput[2 * VALUE_WIDTH], VALUE_WIDTH);
@@ -430,12 +456,27 @@ private:
     TBuf<TPosition::VECCALC> workBuffer, qNormBuffer, kNormBuffer, cosBuffer, sinBuffer;
     TBuf<TPosition::VECCALC> v0Buffer, outputBuffer;
     GlobalTensor<bfloat16_t> rawGm, historyGm, canonGm, qNormGm, kNormGm;
-    GlobalTensor<bfloat16_t> v0Gm, valueMixGm, outputGm;
+    GlobalTensor<bfloat16_t> v0Gm, valueMixGm, outputGm, kCacheGm, vCacheGm;
     GlobalTensor<float> cosGm, sinGm, m1Gm, m2Gm;
-    uint32_t rows;
+    GlobalTensor<int64_t> stepPosGm;
+    uint32_t rows, maxLen;
     float eps;
-    bool firstLayer;
+    bool firstLayer, fuseKvCache;
 };
+
+extern "C" __global__ __aicore__ void haidass_decode_qkv_post_kvcache_bf16_kernel(
+    GM_ADDR raw, GM_ADDR history, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm,
+    GM_ADDR cos, GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1,
+    GM_ADDR m2, GM_ADDR output, GM_ADDR kCache, GM_ADDR vCache, GM_ADDR stepPos,
+    uint32_t rows, uint32_t maxLen, float eps, uint32_t firstLayer)
+{
+    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
+    DecodeQkvPostBf16Kernel op;
+    op.Init(raw, history, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2,
+            output, rows, eps, firstLayer != 0);
+    op.InitKvCache(kCache, vCache, stepPos, maxLen);
+    op.Process();
+}
 
 extern "C" __global__ __aicore__ void haidass_decode_qkv_post_bf16_kernel(
     GM_ADDR raw, GM_ADDR history, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm,

@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import time
 
 import torch
 
@@ -190,6 +191,40 @@ def _benchmark_mode(args, bf16_linear, native_bf16=False):
         engine.release()
 
 
+@torch.inference_mode()
+def _profile_native(args):
+    from ..bench.bench_decode import PARITY_PROMPTS
+
+    profiles = []
+    for batch in args.profile_batches:
+        engine = Engine(args.checkpoint, device=args.device, use_graph=False, native_bf16=True)
+        try:
+            histories = [PARITY_PROMPTS[i % len(PARITY_PROMPTS)] for i in range(batch)]
+            prompts = pad([chat_ids(history) for history in histories])
+            logits = engine.start(prompts)
+            logits = engine.step(logits.argmax(-1, keepdim=True))
+            engine.profile_decode = True
+            torch.npu.synchronize()
+            started = time.perf_counter()
+            engine.step(logits.argmax(-1, keepdim=True))
+            torch.npu.synchronize()
+            wall_ms = (time.perf_counter() - started) * 1000
+            profile = dict(engine.decode_profile)
+            total_ms = profile["total_ms"]
+            profile.update(
+                batch=batch,
+                attention=engine.attention,
+                wall_ms=wall_ms,
+                host_and_unattributed_ms=wall_ms - total_ms,
+                measurement="one non-graph decode step after one non-graph warmup step; NPU event intervals",
+            )
+            profiles.append(profile)
+            print("PROFILE", json.dumps(profile), flush=True)
+        finally:
+            engine.release()
+    return profiles
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", default="/job/base")
@@ -213,7 +248,8 @@ def main():
         choices=["eager", "fused", "incre_flash", "sdpa"],
         default=None,
     )
-    parser.add_argument("--report", default="docs/ascendc_pr5b_decode_bench.json")
+    parser.add_argument("--profile-batches", type=int, nargs="+", default=[])
+    parser.add_argument("--report", default="docs/ascendc_pr6_kvfusion_bench.json")
     args = parser.parse_args()
 
     import torch_npu  # noqa: F401
@@ -224,6 +260,7 @@ def main():
     report = {
         "status": "running",
         "verified": False,
+        "pr": "6",
         "device": args.device,
         "checkpoint": args.checkpoint,
         "batches": args.batches,
@@ -244,11 +281,32 @@ def main():
         "modes": {},
     }
     try:
+        if args.native_bf16:
+            from ..bench.bench_ascendc import verify_decode_kvcache_bf16
+
+            report["kv_cache_fusion"] = verify_decode_kvcache_bf16(args.device)
+            print("KV_CACHE_FUSION", json.dumps(report["kv_cache_fusion"]), flush=True)
+            if not report["kv_cache_fusion"]["passed"]:
+                raise AssertionError("isolated KV-cache fusion parity gate failed")
         report["modes"]["fp32"] = _benchmark_mode(args, False)
         if args.bf16_linear:
             report["modes"]["bf16_linear"] = _benchmark_mode(args, True)
         if args.native_bf16:
             report["modes"]["native_bf16"] = _benchmark_mode(args, False, True)
+        if args.profile_batches:
+            if not args.native_bf16:
+                raise ValueError("--profile-batches requires --native-bf16")
+            profiles = _profile_native(args)
+            report["decode_profiles"] = {"native_bf16": profiles}
+            report["kv_cache_write_measurement"] = (
+                "zero standalone NPU operations; fused scatter time is included in decode_qkv_post"
+            )
+            report["standalone_kv_cache_write_eliminated"] = all(
+                profile["categories"]["kv_cache_write"]["ms"] == 0.0
+                for profile in profiles
+            )
+            if not report["standalone_kv_cache_write_eliminated"]:
+                raise AssertionError("standalone KV-cache write event gate failed")
         report["status"] = "passed"
         report["verified"] = True
     except Exception as error:

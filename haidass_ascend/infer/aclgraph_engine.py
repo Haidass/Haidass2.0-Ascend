@@ -8,7 +8,7 @@ import torch.nn.functional as F
 from ..kernels.ngram import ngram_last
 from ..kernels.ascendc import (
     haidass_decode_qkv_post_ascendc,
-    haidass_decode_qkv_post_bf16_ascendc,
+    haidass_decode_qkv_post_kvcache_bf16_ascendc,
     haidass_ngram_lookup_ascendc,
     haidass_packed_qkv_post_fwd_ascendc,
 )
@@ -218,25 +218,25 @@ class Engine:
         self._profile_events = []
         self.decode_profile = {}
 
-    def _profile_mark(self, category, layer=-1):
+    def _profile_mark(self, category, layer=-1, zero=False):
         if self.profile_decode:
             event = torch.npu.Event(enable_timing=True)
             event.record()
-            self._profile_events.append((category, layer, event))
+            self._profile_events.append((category, layer, event, zero))
 
     def _collect_decode_profile(self):
         torch.npu.synchronize()
         categories = {}
         layers = {}
         previous = None
-        for category, layer, event in self._profile_events:
+        for category, layer, event, zero in self._profile_events:
             if previous is not None:
-                elapsed = previous[2].elapsed_time(event)
+                elapsed = 0.0 if zero else previous[2].elapsed_time(event)
                 categories[category] = categories.get(category, 0.0) + elapsed
                 if layer >= 0:
                     key = (category, layer)
                     layers[key] = layers.get(key, 0.0) + elapsed
-            previous = (category, layer, event)
+            previous = (category, layer, event, zero)
         total = sum(categories.values())
         self.decode_profile = {
             "total_ms": total,
@@ -453,13 +453,12 @@ class Engine:
             raw = self._activation(self._linear(z, attention.qkv_proj.weight))
             self._profile_mark("qkv_proj", i)
             if self.native_bf16:
-                combined = haidass_decode_qkv_post_bf16_ascendc(
+                q = haidass_decode_qkv_post_kvcache_bf16_ascendc(
                     raw, state.raw[i], self.qkv_canon[i], self.qkv_norm_weights[i][0],
                     self.qkv_norm_weights[i][1], cs[0], cs[1], state.v0,
-                    attention.value_mix if i else self.layer0_value_mix,
-                    m1, m2, attention.q_norm.eps, i == 0,
+                    attention.value_mix if i else self.layer0_value_mix, m1, m2,
+                    keys[i], values[i], state.write_index, attention.q_norm.eps, i == 0,
                 )
-                q, k, v = combined.view(batch, 1, 3, 8, 64).unbind(2)
             elif self.qkv_backend == "ascendc":
                 combined = haidass_decode_qkv_post_ascendc(
                     raw, state.raw[i], attention.canon, self.qkv_norm_weights[i][0],
@@ -485,18 +484,16 @@ class Engine:
                 else:
                     v = attention.value_mix[0] * v + attention.value_mix[1] * state.v0
             self._profile_mark("decode_qkv_post", i)
-            q = q.transpose(1, 2).contiguous()
-            k = k.transpose(1, 2).contiguous()
-            v = v.transpose(1, 2).contiguous()
             if self.native_bf16:
-                keys[i].index_copy_(2, state.write_index, k)
-                values[i].index_copy_(2, state.write_index, v)
                 attention_query = q
             else:
+                q = q.transpose(1, 2).contiguous()
+                k = k.transpose(1, 2).contiguous()
+                v = v.transpose(1, 2).contiguous()
                 keys[i].index_copy_(2, state.write_index, k.to(self.cache_dtype))
                 values[i].index_copy_(2, state.write_index, v.to(self.cache_dtype))
                 attention_query = q.to(self.cache_dtype)
-            self._profile_mark("kv_cache_write", i)
+            self._profile_mark("kv_cache_write", i, zero=self.native_bf16)
             if self.attention == "fused":
                 output = torch_npu.npu_fused_infer_attention_score(
                     attention_query,

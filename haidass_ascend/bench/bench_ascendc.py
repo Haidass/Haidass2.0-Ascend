@@ -10,6 +10,8 @@ import torch.nn.functional as F
 
 from ..kernels.ascendc import (
     haidass_decode_qkv_post_ascendc,
+    haidass_decode_qkv_post_bf16_ascendc,
+    haidass_decode_qkv_post_kvcache_bf16_ascendc,
     haidass_ngram_lookup_ascendc,
     haidass_packed_qkv_post_fwd_ascendc,
 )
@@ -151,6 +153,75 @@ def verify_qkv(device, iterations):
             / results[f"{name}_micro"]["ascendc_us_per_call"]
         )
     return results
+
+
+@torch.inference_mode()
+def verify_decode_kvcache_bf16(device):
+    batch, max_len = 53, 16
+    raw, p1, p2, canon, qw, kw, cos, sin, v0, mix, m1, m2 = _inputs(
+        batch, 1, device
+    )
+    raw = raw.bfloat16()
+    history = torch.cat((p2, p1), dim=1).bfloat16().contiguous()
+    canon = canon.t().contiguous().bfloat16()
+    qw, kw, v0, mix = qw.bfloat16(), kw.bfloat16(), v0.bfloat16(), mix.bfloat16()
+    m1, m2 = m1.fill_(1), m2.fill_(1)
+    eps = 1e-6
+    cases = []
+    for first_layer in (True, False):
+        for position in (0, 7, max_len - 1):
+            baseline_history = history.clone()
+            fused_history = history.clone()
+            baseline_v0 = v0.clone()
+            fused_v0 = v0.clone()
+            step_pos = torch.tensor([position], dtype=torch.int64, device=device)
+            combined = haidass_decode_qkv_post_bf16_ascendc(
+                raw, baseline_history, canon, qw, kw, cos, sin, baseline_v0,
+                mix, m1, m2, eps, first_layer,
+            )
+            q, k, v = combined.view(batch, 1, 3, 8, 64).unbind(2)
+            k = k.transpose(1, 2).contiguous()
+            v = v.transpose(1, 2).contiguous()
+            expected_q = q.transpose(1, 2).contiguous()
+            k_cache = torch.randn(
+                (batch, 8, max_len, 64), device=device
+            ).bfloat16()
+            v_cache = torch.randn(
+                (batch, 8, max_len, 64), device=device
+            ).bfloat16()
+            expected_k = k_cache.clone()
+            expected_v = v_cache.clone()
+            expected_k.index_copy_(2, step_pos, k)
+            expected_v.index_copy_(2, step_pos, v)
+            actual_q = haidass_decode_qkv_post_kvcache_bf16_ascendc(
+                raw, fused_history, canon, qw, kw, cos, sin, fused_v0,
+                mix, m1, m2, k_cache, v_cache, step_pos, eps, first_layer,
+            )
+            case = {
+                "batch": batch,
+                "first_layer": first_layer,
+                "step_pos": position,
+                "q_shape": list(actual_q.shape),
+                "q_exact": torch.equal(actual_q, expected_q),
+                "history_exact": torch.equal(fused_history, baseline_history),
+                "v0_exact": torch.equal(fused_v0, baseline_v0),
+                "k_cache_exact": torch.equal(k_cache, expected_k),
+                "v_cache_exact": torch.equal(v_cache, expected_v),
+            }
+            case["passed"] = (
+                actual_q.shape == (batch, 8, 1, 64)
+                and all(value for key, value in case.items() if key.endswith("_exact"))
+            )
+            cases.append(case)
+    return {
+        "passed": all(case["passed"] for case in cases),
+        "cases": cases,
+        "step_pos_dtype": "int64",
+        "step_pos_device": str(step_pos.device),
+        "head_slice_bytes": 128,
+        "head_stride_bytes": max_len * 128,
+        "aligned_32_bytes": (max_len * 128) % 32 == 0,
+    }
 
 
 @torch.inference_mode()

@@ -12,6 +12,12 @@ extern "C" __global__ __aicore__ void haidass_decode_qkv_post_bf16_kernel(
     GM_ADDR cos, GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1,
     GM_ADDR m2, GM_ADDR output, uint32_t rows, float eps, uint32_t firstLayer);
 
+extern "C" __global__ __aicore__ void haidass_decode_qkv_post_kvcache_bf16_kernel(
+    GM_ADDR raw, GM_ADDR history, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm,
+    GM_ADDR cos, GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1,
+    GM_ADDR m2, GM_ADDR output, GM_ADDR kCache, GM_ADDR vCache, GM_ADDR stepPos,
+    uint32_t rows, uint32_t maxLen, float eps, uint32_t firstLayer);
+
 extern "C" __global__ __aicore__ void haidass_packed_qkv_post_fwd_kernel(
     GM_ADDR raw, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm, GM_ADDR cos,
     GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
@@ -65,6 +71,21 @@ void LaunchDecodeQkvPostBf16(
         (GM_ADDR)kNorm, (GM_ADDR)cos, (GM_ADDR)sin, (GM_ADDR)v0,
         (GM_ADDR)valueMix, (GM_ADDR)m1, (GM_ADDR)m2, (GM_ADDR)output,
         rows, eps, firstLayer);
+}
+
+void LaunchDecodeQkvPostKvCacheBf16(
+    void* raw, void* history, void* canon, void* qNorm, void* kNorm,
+    void* cos, void* sin, void* v0, void* valueMix, void* m1, void* m2,
+    void* output, void* kCache, void* vCache, void* stepPos, uint32_t rows,
+    uint32_t maxLen, float eps, uint32_t firstLayer, aclrtStream stream)
+{
+    haidass_decode_qkv_post_kvcache_bf16_kernel<<<
+        HaidassBlockCount(rows), nullptr, stream>>>(
+        (GM_ADDR)raw, (GM_ADDR)history, (GM_ADDR)canon, (GM_ADDR)qNorm,
+        (GM_ADDR)kNorm, (GM_ADDR)cos, (GM_ADDR)sin, (GM_ADDR)v0,
+        (GM_ADDR)valueMix, (GM_ADDR)m1, (GM_ADDR)m2, (GM_ADDR)output,
+        (GM_ADDR)kCache, (GM_ADDR)vCache, (GM_ADDR)stepPos, rows, maxLen,
+        eps, firstLayer);
 }
 
 void LaunchPackedQkvPostFwd(

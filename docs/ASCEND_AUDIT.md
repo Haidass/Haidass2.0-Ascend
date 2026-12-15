@@ -1,4 +1,4 @@
-# Haidass 2.0 Ascend C PR #1–#5b audit
+# Haidass 2.0 Ascend C PR #1–#6 audit
 
 ## Roofline and launch wall
 
@@ -12,11 +12,11 @@ The packed-training arithmetic target is **0.765 GFLOP/nonpad token**, including
 
 `csrc/ascendc/haidass_kernels.cpp` contains `__global__ __aicore__` kernels compiled for **Ascend910_9382 / dav-2201** by CANN 9.2.0-beta.2 Bisheng. Up to 48 vector blocks process independent token rows. Constants are loaded once per block. Packed forward stages eight rows per tile with double-buffered `TQue` inputs and four-row output tiles. Packed backward stages four rows per tile with two-row output tiles, vector RMS/RoPE derivatives, parameter partials, recurrent raw gradients, and parameter reduction. Backward input tiles are staged serially, and explicit barriers order cross-tile Canon-history DMA against vector work. Scalar RoPE remains in both packed paths.
 
-- **Decode:** one launch per layer consumes `[B,1,1536]`, applies both boundary masks, performs Q/K RMSNorm and partial RoPE, mixes values with the layer-zero state, writes `[B,1,3,8,64]`, shifts the `[B,2,1536]` raw-history state in place, and updates layer-zero V in place. Static KV-cache append remains in the graph engine so K/V use the cache's BNSD strides.
+- **Decode:** one launch per layer consumes `[B,1,1536]`, applies both boundary masks, performs Q/K RMSNorm and partial RoPE, mixes values with the layer-zero state, shifts the `[B,2,1536]` raw-history state in place, and updates layer-zero V in place. FP32 writes `[B,1,3,8,64]`. Native BF16 writes Q directly as `[B,8,1,64]` and scatters K/V into `[B,8,max_len,64]` static caches at a device-resident int64 position in the same launch.
 - **Packed forward/backward:** one forward launch per layer consumes `[B,T,1536]`, reads the preceding two raw rows with document masks, performs the same fused post-processing, and emits `[B,T,3,8,64]`. Layer zero materializes the required `[B,T,8,64]` value-residual source. The backward path computes combined-QKV gradients in parallel, applies the two recurrent taps without crossing masked document boundaries, reduces parameter gradients from per-block partials, and returns `d_raw`, `d_canon_w`, `d_q_norm_w`, `d_k_norm_w`, `d_value_mix`, and `d_v0`. `haidass_ascend/kernels/packed_qkv_autograd.py` also propagates gradients through the layer-zero value state.
 - **N-gram:** one launch performs exact signed-int64 lower-bound search over 210,938 bigram and 23,437 trigram keys, applies boundary reset, selects trigram over bigram, and gathers the selected 64-wide FP32 table row through UB. It has no CPU lookup or synchronization and uses the current `torch_npu` stream for NPUGraph capture.
 
-`haidass_ascend/infer/ascendc_engine.py` selects both native kernels together with static BNSD KV caches, `npu_fused_infer_attention_score`, bucketed `torch.npu.NPUGraph` capture/replay, greedy decoding, and device-side temperature/top-p sampling. `scripts/build_ascendc.sh` reproduces the device, launcher, PyTorch extension, and final shared object.
+`haidass_ascend/infer/ascendc_engine.py` selects the native kernels together with static BNSD KV caches, bucketed `torch.npu.NPUGraph` capture/replay, greedy decoding, and device-side temperature/top-p sampling. Attention defaults to eager for FP32 and SDPA for native BF16. `scripts/build_ascendc.sh` reproduces the device, launcher, PyTorch extension, and final shared object.
 
 ## Runtime compatibility
 
