@@ -1,0 +1,7 @@
+{
+  "prompts": 100,
+  "seconds": 3.205872362945229,
+  "generated": 6650,
+  "tokens_per_second": 2074.3183904834746,
+  "decode_steps": 96
+}

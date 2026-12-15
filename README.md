@@ -1,0 +1,54 @@
+# Haidass2.0-Ascend
+
+Single-node multi-NPU training and inference optimization library for **Haidass 2.0 (146M)** on **Huawei Ascend** (tested on **Atlas 800T A3**, 8× dual-die Ascend 910 / 16 logical dies, 1 TiB HBM, HCCS_SW + SIO interconnect).
+
+> Built in parallel with the **Haidass-Chat-2.0-146M** post-training program: every verified kernel, graph-capture, and distributed-training speedup in this repository is immediately deployed back into live SFT, Rollout, and Online GRPO workloads.
+
+## Haidass 2.0 Architecture Highlights (Optimization Targets)
+
+- **Parameters**: `145,952,188` trainable parameters + `468,750` int64 N-gram lookup buffers (`146.4M` total)
+- **Backbone**: 31 layers, `hidden_size=512`, `intermediate_size=1664`, 8 attention heads (`head_dim=64`), native `max_position_embeddings=2048`
+- **Custom Architectural Primitives**:
+  1. **Layer-2 N-gram Memory Table (`HaidassNGram`)**: `210,938` bigrams + `23,437` trigrams (`torch.searchsorted` exact lookup -> `234,376 × 64` table)
+  2. **Causal 3-Tap Depthwise Conv (`canon`)**: per-layer 2-token causal QKV history with strict document-boundary masking
+  3. **QK-Norm + Partial RoPE (`0.5` frac) + Head Sigmoid Gate (`head_gate`) + First-Layer Value Residual (`value_residual`)**
+  4. **Document-Boundary Reset (`eos_resets_context=True`)**: clean multi-document packing without cross-document leakage
+
+## Current Verified Baselines (Atlas 800T A3 · Ascend 910)
+
+| Workload | Implementation | Dies | Throughput | AICore / Parity |
+| :--- | :--- | :---: | :---: | :--- |
+| **Packed SFT Training (BF16, seq=2048)** | TND `npu_fusion_attention` + `npu_rms_norm` + `npu_swiglu` + HCCL DDP | 8 | **267,315 tok/s** | 82.1% AICore, `grad_cos = 0.999938` |
+| **Packed SFT Training (BF16, seq=2048)** | Same (16-die HCCL DDP, 96.9% scaling efficiency) | 16 | **517,795 tok/s** | 81.0% AICore, 18.1 GiB peak HBM/die |
+| **Batched KV-Cache Decode (batch=100, cap=96)** | Eager `torch_npu` KV-cache + 2-tap `canon` state + incremental N-gram | 1 | **2,074 tok/s** | 32/32 exact greedy parity (`max_diff = 3.8e-5`) |
+| **Multi-Die GRPO Stochastic Rollout (G=8)** | 8-die parallel batched decode (`fast_gen_npu`) | 8 | **8,790 tok/s** | 16,384 completions / ~2 min |
+
+## Optimization Roadmap
+
+1. **Inference / Rollout Acceleration (`haidass_ascend/infer/`)**
+   - Static KV-cache + `torch.npu.NPUGraph` / ACLGraph decode capture
+   - Ascend fused decode attention (`npu_fused_infer_attention_score` / `npu_incre_flash_attention`)
+   - Fused Triton-Ascend / TileLang kernels for `canon(2-tap) + QK-Norm + Partial-RoPE` and `head_gate + o_proj`
+   - Device-resident incremental N-gram lookup without host sync
+   - **Target**: **5,000–10,000+ tok/s per die** (directly accelerating GRPO rollouts & evaluation by 3×–5×)
+2. **Single-Node Multi-NPU Training Acceleration (`haidass_ascend/train/`)**
+   - Fused Triton-Ascend / TileLang kernels for packed `canon` conv + boundary mask + `QK-Norm + Partial-RoPE`
+   - Fused chunked/vector cross-entropy & GRPO logprob/KL kernel (reducing peak memory and launch overhead)
+   - `npu_fusion_attention_v3` / ACLGraph / micro-batch & HCCL communication overlap tuning
+   - **Target**: **650K–800K+ tok/s on 16 dies** and 2×–3× faster GRPO policy updates
+3. **Strict Parity & Benchmarking (`haidass_ascend/bench/`)**
+   - Automated numerical parity gates against official `modeling_haidass.py` reference (`max_logit_diff`, `grad_cosine`, exact greedy token match)
+   - Reproducible 1-die / 8-die / 16-die throughput + `npu-smi` AICore + HBM profiler
+
+## Directory Layout
+
+```text
+Haidass2.0-Ascend/
+├── haidass_ascend/
+│   ├── train/      # Multi-NPU HCCL DDP, TND packing, GRPO training kernels
+│   ├── infer/      # Batched KV-cache, ACLGraph decode, multi-die rollout
+│   ├── kernels/    # Triton-Ascend / TileLang / torch_npu custom fused ops
+│   └── bench/      # Parity verification and throughput/AICore harnesses
+├── docs/           # Architecture notes, kernel profiling, benchmark tables
+└── scripts/        # Container & torchrun launch scripts for Atlas 800T A3
+```

@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.so
+*.o
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.npz
+*.jsonl
+*.jsonl.gz
+kernel_meta*/
+.cache/
+logs/
+runs/
+tmp/
+.DS_Store

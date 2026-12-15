@@ -1,0 +1,71 @@
+{
+  "benchmarks": [
+    {
+      "dies": 8,
+      "steps": 492,
+      "warmup_steps": 8,
+      "seconds": 120.58499874803238,
+      "start_unix": 1797339697.9902067,
+      "end_unix": 1797339818.5752075,
+      "tokens": 32234194,
+      "assistant_tokens": 26663741,
+      "tokens_per_second": 267315.12488841795,
+      "assistant_tokens_per_second": 221119.884536509,
+      "peak_gib": 18.10591411590576,
+      "micro": 4,
+      "sequence_length": 2048,
+      "last_loss": 1.3924779891967773,
+      "last_grad_norm": 0.6254603266716003,
+      "aicore_mean_percent": 82.0592105263158,
+      "aicore_per_die_percent": [
+        81.6842105263158,
+        83.5,
+        79.05263157894737,
+        80.6842105263158,
+        87.05263157894737,
+        81.65789473684211,
+        82.07894736842105,
+        80.76315789473684
+      ],
+      "aicore_samples": 38
+    },
+    {
+      "dies": 16,
+      "steps": 482,
+      "warmup_steps": 8,
+      "seconds": 121.973222850007,
+      "start_unix": 1797340765.311066,
+      "end_unix": 1797340887.284312,
+      "tokens": 63157078,
+      "assistant_tokens": 52230527,
+      "tokens_per_second": 517794.61527933524,
+      "assistant_tokens_per_second": 428213.0600437521,
+      "peak_gib": 18.10591411590576,
+      "micro": 4,
+      "sequence_length": 2048,
+      "last_loss": 1.4550366401672363,
+      "last_grad_norm": 0.45790815353393555,
+      "aicore_mean_percent": 80.98717948717949,
+      "aicore_per_die_percent": [
+        81.15384615384616,
+        77.56410256410257,
+        77.87179487179488,
+        79.97435897435898,
+        81.58974358974359,
+        80.84615384615384,
+        81.84615384615384,
+        82.1025641025641,
+        79.38461538461539,
+        81.53846153846153,
+        84.66666666666667,
+        83.17948717948718,
+        81.12820512820512,
+        83.53846153846153,
+        82.94871794871794,
+        76.46153846153847
+      ],
+      "aicore_samples": 39
+    }
+  ],
+  "method": "One node, real packed SFT0; measured post-warmup DDP wall time, nonpad tokens. AICore is mean of npu-smi samples fully within timed interval."
+}
