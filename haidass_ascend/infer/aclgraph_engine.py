@@ -173,8 +173,16 @@ class Engine:
         frequency = torch.arange(max_seq_len)[:, None] * model.model.rope_inv_freq("cpu")
         self.cs_cpu = torch.stack([frequency.cos(), frequency.sin()])
         self.cs = self.cs_cpu.to(device)
+        self.layer0_value_mix = torch.tensor([1.0, 0.0], dtype=torch.float32, device=device)
         self.m = model.model.to(device)
         self.net = model
+        self.qkv_norm_weights = [
+            (
+                block.self_attn.q_norm.weight.repeat(8).contiguous(),
+                block.self_attn.k_norm.weight.repeat(8).contiguous(),
+            )
+            for block in self.m.layers
+        ]
         self.tok = tok
         self.max_seq_len = max_seq_len
         self.use_graph = use_graph
@@ -263,9 +271,10 @@ class Engine:
                         (batch, width, 8, 64), dtype=torch.float32, device=self.device
                     )
                 combined = haidass_packed_qkv_post_fwd_ascendc(
-                    raw, attention.canon, attention.q_norm.weight,
-                    attention.k_norm.weight, cs[0].squeeze(-2), cs[1].squeeze(-2),
-                    v0, attention.value_mix, m1, m2, attention.q_norm.eps, i == 0,
+                    raw, attention.canon, self.qkv_norm_weights[i][0],
+                    self.qkv_norm_weights[i][1], cs[0].squeeze(-2), cs[1].squeeze(-2),
+                    v0, attention.value_mix if i else self.layer0_value_mix,
+                    m1, m2, attention.q_norm.eps, i == 0,
                 )
                 q, k, v = combined.view(batch, width, 3, 8, 64).unbind(2)
                 q = q.transpose(1, 2)
@@ -352,9 +361,10 @@ class Engine:
             raw = attention.qkv_proj(z).float()
             if self.qkv_backend == "ascendc":
                 combined = haidass_decode_qkv_post_ascendc(
-                    raw, state.raw[i], attention.canon, attention.q_norm.weight,
-                    attention.k_norm.weight, cs[0], cs[1], state.v0,
-                    attention.value_mix, m1, m2, attention.q_norm.eps, i == 0,
+                    raw, state.raw[i], attention.canon, self.qkv_norm_weights[i][0],
+                    self.qkv_norm_weights[i][1], cs[0], cs[1], state.v0,
+                    attention.value_mix if i else self.layer0_value_mix,
+                    m1, m2, attention.q_norm.eps, i == 0,
                 )
                 q, k, v = combined.view(batch, 1, 3, 8, 64).unbind(2)
             else:

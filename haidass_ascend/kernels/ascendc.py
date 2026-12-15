@@ -28,6 +28,10 @@ def _dense(tensor):
     return tensor if tensor.is_contiguous() else tensor.contiguous()
 
 
+def _qk_weight(tensor):
+    return tensor.repeat(8) if tensor.numel() == 64 else _dense(tensor)
+
+
 def haidass_decode_qkv_post_ascendc(
     raw, history, canon, q_norm, k_norm, cos, sin, v0, value_mix,
     m1, m2, eps, first_layer,
@@ -35,8 +39,8 @@ def haidass_decode_qkv_post_ascendc(
     if not history.is_contiguous() or not v0.is_contiguous():
         raise ValueError("history and v0 must be contiguous because the kernel updates them")
     output = _extension().haidass_decode_qkv_post_ascendc(
-        _dense(raw).view(-1, 1536), history, _dense(canon), _dense(q_norm),
-        _dense(k_norm), _dense(cos).view(-1, 16), _dense(sin).view(-1, 16),
+        _dense(raw).view(-1, 1536), history, _dense(canon), _qk_weight(q_norm),
+        _qk_weight(k_norm), _dense(cos).view(-1, 16), _dense(sin).view(-1, 16),
         v0, _dense(value_mix), _dense(m1).view(-1), _dense(m2).view(-1),
         float(eps), bool(first_layer),
     )
@@ -50,10 +54,22 @@ def haidass_packed_qkv_post_fwd_ascendc(
     if not v0.is_contiguous():
         raise ValueError("v0 must be contiguous because the kernel updates layer-zero state")
     return _extension().haidass_packed_qkv_post_fwd_ascendc(
-        _dense(raw), _dense(canon), _dense(q_norm), _dense(k_norm),
+        _dense(raw), _dense(canon), _qk_weight(q_norm), _qk_weight(k_norm),
         _dense(cos).view(-1, 16), _dense(sin).view(-1, 16), v0,
         _dense(value_mix), _dense(m1).view(-1), _dense(m2).view(-1),
         float(eps), bool(first_layer),
+    )
+
+
+def haidass_packed_qkv_post_bwd_ascendc(
+    raw, canon, q_norm, k_norm, cos, sin, v0, value_mix, m1, m2,
+    grad_output, eps, first_layer,
+):
+    return _extension().haidass_packed_qkv_post_bwd_ascendc(
+        _dense(raw), _dense(canon), _dense(q_norm), _dense(k_norm),
+        _dense(cos).view(-1, 16), _dense(sin).view(-1, 16), _dense(v0),
+        _dense(value_mix), _dense(m1).view(-1), _dense(m2).view(-1),
+        _dense(grad_output), float(eps), bool(first_layer),
     )
 
 
@@ -71,5 +87,6 @@ def haidass_ngram_lookup_ascendc(
 __all__ = [
     "haidass_decode_qkv_post_ascendc",
     "haidass_packed_qkv_post_fwd_ascendc",
+    "haidass_packed_qkv_post_bwd_ascendc",
     "haidass_ngram_lookup_ascendc",
 ]

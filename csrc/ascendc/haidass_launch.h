@@ -13,6 +13,13 @@ void LaunchPackedQkvPostFwd(
     void* v0, void* valueMix, void* m1, void* m2, void* output, uint32_t rows,
     uint32_t tokens, float eps, uint32_t firstLayer, aclrtStream stream);
 
+void LaunchPackedQkvPostBwd(
+    void* raw, void* canon, void* qNorm, void* kNorm, void* cos, void* sin,
+    void* v0, void* valueMix, void* m1, void* m2, void* gradOutput,
+    void* dRaw, void* dCanon, void* dQNorm, void* dKNorm, void* dValueMix,
+    void* dV0, void* dCombined, void* partials, uint32_t rows, uint32_t tokens,
+    float eps, uint32_t firstLayer, aclrtStream stream);
+
 void LaunchNgramLookup(
     void* tail, void* bounds, void* token, void* boundary, void* bigramKeys,
     void* bigramRows, void* trigramKeys, void* trigramRows, void* table,

@@ -14,7 +14,31 @@ Single-node multi-NPU training and inference optimization library for **Haidass 
   3. **QK-Norm + Partial RoPE (`0.5` frac) + Head Sigmoid Gate (`head_gate`) + First-Layer Value Residual (`value_residual`)**
   4. **Document-Boundary Reset (`eos_resets_context=True`)**: clean multi-document packing without cross-document leakage
 
-## Current Verified Baselines (Atlas 800T A3 · Ascend 910)
+## Verified Native Ascend C Benchmarks (`Ascend910_9382` / `dav-2201` · CANN `9.2.0-beta.2`)
+
+All kernels below are compiled natively with `ccec`/`bisheng` (`csrc/ascendc/haidass_kernels.cpp`) into `haidass_ascend_c.so` and live-verified on physical Atlas 800T A3 (`npu:0`, FP32 strict parity gates).
+
+### 1. Native Ascend C Kernel & Training Benchmarks ([PR #1 JSON](docs/ascendc_pr1_bench.json) · [PR #2/3 JSON](docs/ascendc_pr2_train_bench.json))
+
+| Kernel / Workload | Shape | PyTorch Eager | Native Ascend C | Speedup | Parity Gate |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| **`haidass_ngram_lookup_ascendc`** (binary search + gather) | `B=256`, `210.9K` bigrams + `23.4K` trigrams | `414.31 µs` | **`25.93 µs`** | **`15.98×`** | `max_abs_diff = 0.0` (bit-exact) |
+| **`haidass_packed_qkv_post_ascendc`** (packed fwd micro) | `B=2, T=32` | `613.09 µs` | **`78.52 µs`** | **`7.81×`** | `max_abs_diff = 4.77e-7`, `v0_diff = 0.0` |
+| **`haidass_decode_qkv_post_ascendc`** (decode QKV micro) | `B=4, T=1` | `610.32 µs` | **`122.75 µs`** | **`4.97×`** | `max_abs_diff = 7.15e-7`, `v0_diff = 0.0` |
+| **Packed QKV-Post Fwd+Bwd (`HaidassPackedQKVPostFn`, 31 layers)** | `B=4, T=2048` (5 docs/seq, 48-block vectorized) | `138.16 ms` (`4.457 ms/L`) | **`110.47 ms`** (**`3.564 ms/L`**) | **`1.251×`** | **`grad_cosine = 1.0`**, `max_grad_diff = 2.29e-5` (all 6 grads) |
+
+### 2. End-to-End Single-Die `ACLGraph` + Native Ascend C Decode (`haidass_ascend/infer/ascendc_engine.py`)
+
+Strict FP32 parity vs official `modeling_haidass.py`: **32/32 exact greedy tokens**, `max_logit_diff = 8.11e-5` (`< 1e-3` gate).
+
+| Batch Size (`cap=96`) | Latency (`ms/step`) | Decode Throughput | Speedup vs Eager Baseline (`2,074 tok/s`) |
+| :---: | :---: | :---: | :---: |
+| `B = 1` | `8.986 ms` | `111.3 tok/s` | — |
+| `B = 16` | `11.504 ms` | `1,390.8 tok/s` | `0.67×` |
+| **`B = 100`** | **`25.560 ms`** | **`3,912.4 tok/s`** | **`1.886×`** |
+| **`B = 256`** | **`52.224 ms`** | **`4,902.0 tok/s`** | **`2.363×`** |
+
+## Reference Baselines (Atlas 800T A3 · Ascend 910)
 
 | Workload | Implementation | Dies | Throughput | AICore / Parity |
 | :--- | :--- | :---: | :---: | :--- |
@@ -22,6 +46,14 @@ Single-node multi-NPU training and inference optimization library for **Haidass 
 | **Packed SFT Training (BF16, seq=2048)** | Same (16-die HCCL DDP, 96.9% scaling efficiency) | 16 | **517,795 tok/s** | 81.0% AICore, 18.1 GiB peak HBM/die |
 | **Batched KV-Cache Decode (batch=100, cap=96)** | Eager `torch_npu` KV-cache + 2-tap `canon` state + incremental N-gram | 1 | **2,074 tok/s** | 32/32 exact greedy parity (`max_diff = 3.8e-5`) |
 | **Multi-Die GRPO Stochastic Rollout (G=8)** | 8-die parallel batched decode (`fast_gen_npu`) | 8 | **8,790 tok/s** | 16,384 completions / ~2 min |
+
+## Quick Build & Verify (inside CANN 9.2 container)
+
+```bash
+bash scripts/build_ascendc.sh
+python3 haidass_ascend/infer/ascendc_engine.py --mode bench --output docs/ascendc_pr1_bench.json
+python3 haidass_ascend/bench/bench_train_kernel.py --output docs/ascendc_pr2_train_bench.json
+```
 
 ## Optimization Roadmap
 

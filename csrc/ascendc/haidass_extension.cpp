@@ -101,6 +101,41 @@ at::Tensor PackedQkvPostFwd(
     return output;
 }
 
+std::vector<at::Tensor> PackedQkvPostBwd(
+    at::Tensor raw, at::Tensor canon, at::Tensor qNorm, at::Tensor kNorm,
+    at::Tensor cos, at::Tensor sin, at::Tensor v0, at::Tensor valueMix,
+    at::Tensor m1, at::Tensor m2, at::Tensor gradOutput, double eps,
+    bool firstLayer)
+{
+    CheckQkvArguments(raw, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2);
+    CheckFloat(gradOutput, "grad_output");
+    TORCH_CHECK(raw.dim() == 3 && raw.size(2) == 1536,
+                "packed raw must be [B, T, 1536]");
+    TORCH_CHECK(gradOutput.sizes() == raw.sizes(),
+                "grad_output must have the same shape as raw");
+    const uint32_t batch = raw.size(0);
+    const uint32_t tokens = raw.size(1);
+    const uint32_t rows = batch * tokens;
+    const uint32_t blocks = rows < 32 ? rows : 32;
+    at::Tensor dRaw = at::empty_like(raw);
+    at::Tensor dCanon = at::empty_like(canon);
+    at::Tensor dQNorm = at::empty_like(qNorm);
+    at::Tensor dKNorm = at::empty_like(kNorm);
+    at::Tensor dValueMix = at::empty_like(valueMix);
+    at::Tensor dV0 = at::empty_like(v0);
+    at::Tensor dCombined = at::empty_like(raw);
+    at::Tensor partials = at::empty({blocks, 5640}, raw.options());
+    LaunchPackedQkvPostBwd(
+        raw.data_ptr(), canon.data_ptr(), qNorm.data_ptr(), kNorm.data_ptr(),
+        cos.data_ptr(), sin.data_ptr(), v0.data_ptr(), valueMix.data_ptr(),
+        m1.data_ptr(), m2.data_ptr(), gradOutput.data_ptr(), dRaw.data_ptr(),
+        dCanon.data_ptr(), dQNorm.data_ptr(), dKNorm.data_ptr(),
+        dValueMix.data_ptr(), dV0.data_ptr(), dCombined.data_ptr(),
+        partials.data_ptr(), rows, tokens, static_cast<float>(eps), firstLayer,
+        c10_npu::getCurrentNPUStream(raw.device().index()).stream());
+    return {dRaw, dCanon, dQNorm, dKNorm, dValueMix, dV0};
+}
+
 at::Tensor NgramLookup(
     at::Tensor tail, at::Tensor bounds, at::Tensor token, at::Tensor boundary,
     at::Tensor bigramKeys, at::Tensor bigramRows, at::Tensor trigramKeys,
@@ -137,5 +172,6 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, module)
 {
     module.def("haidass_decode_qkv_post_ascendc", &DecodeQkvPost);
     module.def("haidass_packed_qkv_post_fwd_ascendc", &PackedQkvPostFwd);
+    module.def("haidass_packed_qkv_post_bwd_ascendc", &PackedQkvPostBwd);
     module.def("haidass_ngram_lookup_ascendc", &NgramLookup);
 }

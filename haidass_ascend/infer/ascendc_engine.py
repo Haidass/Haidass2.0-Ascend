@@ -6,6 +6,7 @@ class Engine(_AclGraphEngine):
     def __init__(self, path, **kwargs):
         kwargs["qkv_backend"] = "ascendc"
         kwargs["ngram_backend"] = "ascendc"
+        kwargs.setdefault("attention", "eager")
         super().__init__(path, **kwargs)
 
 

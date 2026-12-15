@@ -1,54 +1,216 @@
 {
-  "status": "blocked_no_idle_die",
-  "verified": false,
-  "updated_at": "2026-12-16T00:59:02+08:00",
+  "status": "passed",
+  "device": "npu:0",
   "soc": "Ascend910_9382",
   "npu_arch": "dav-2201",
-  "cann": "9.2.0-beta.2",
-  "host_verification": {
-    "bisheng_device_compile": "passed",
-    "torch_npu_extension_link_and_import": "passed",
-    "python_compileall": "passed",
-    "cpu_ngram_and_sampler_self_test": "passed",
-    "qkv_reference_layout_max_abs_diff": 0.0
-  },
   "artifacts": [
     {
-      "path": "haidass_ascend_c.cpython-312-aarch64-linux-gnu.so",
-      "bytes": 880544,
-      "sha256": "69ec7afab28c2788e3557bf4f274b7227ba04e20267b063b29008f87bab30af8"
-    },
-    {
-      "path": "build/ascendc/haidass_kernels.o",
-      "sha256": "3dce37eccce98adde760292af804471466111217d691ae4025f0c61d1702a4de"
-    },
-    {
-      "path": "build/ascendc/haidass_launch.o",
-      "sha256": "f4d9a81714fe8c08b6e6328e432ef64ef6ac99eb611b24b26226ae8dd5ae90e7"
-    },
-    {
-      "path": "build/ascendc/haidass_extension.o",
-      "sha256": "b51dfda5ed8d19867b423c23a53e7d31be9712a3a255312abb3203b42266d428"
+      "path": "/workspace/haidass_ascend_c.cpython-312-aarch64-linux-gnu.so",
+      "bytes": 954192,
+      "sha256": "0a02c8a13c7bd9aaf5fe73aa753d0bfec31c231d096b6a95aaeb7d51927e2e3a"
     }
   ],
-  "idle_die_policy": {
-    "allowed_dies": [0, 1, 2, 3, 4, 5, 6, 7],
-    "checks": 3,
-    "idle_die_found": false,
-    "last_observation": "Every die in 0-7 had a registered process; no NPU kernel was launched."
-  },
-  "kernel_parity": null,
-  "kernel_microbenchmarks": null,
-  "end_to_end_parity": null,
-  "benchmarks": [],
   "baseline": {
     "batch": 100,
     "tokens_per_second": 2074.3183904834746
   },
-  "blocked_gates": [
-    "FP32 and BF16 kernel parity on A3",
-    "native versus eager microseconds per call",
-    "32/32 exact greedy token match",
-    "decode tok/s and ms/step at B=1, 16, 100, 256"
-  ]
+  "qkv": {
+    "decode_first": {
+      "max_abs_diff": 7.152557373046875e-07,
+      "history_max_abs_diff": 0.0,
+      "v0_max_abs_diff": 2.9802322387695312e-08,
+      "passed": true
+    },
+    "decode_residual": {
+      "max_abs_diff": 7.152557373046875e-07,
+      "history_max_abs_diff": 0.0,
+      "v0_max_abs_diff": 0.0,
+      "passed": true
+    },
+    "decode_micro": {
+      "batch": 4,
+      "tokens": 1,
+      "ascendc_us_per_call": 122.75130138732493,
+      "pytorch_eager_us_per_call": 610.3188497945666,
+      "speedup": 4.971994943408291
+    },
+    "packed_first": {
+      "max_abs_diff": 4.76837158203125e-07,
+      "history_max_abs_diff": 0.0,
+      "v0_max_abs_diff": 0.0,
+      "passed": true
+    },
+    "packed_residual": {
+      "max_abs_diff": 4.76837158203125e-07,
+      "history_max_abs_diff": 0.0,
+      "v0_max_abs_diff": 0.0,
+      "passed": true
+    },
+    "packed_micro": {
+      "batch": 2,
+      "tokens": 32,
+      "ascendc_us_per_call": 78.51969567127526,
+      "pytorch_eager_us_per_call": 613.0899535492063,
+      "speedup": 7.808104047116067
+    }
+  },
+  "ngram": {
+    "max_abs_diff": 0.0,
+    "expected_rows": [
+      100,
+      30,
+      0,
+      30
+    ],
+    "passed": true,
+    "micro": {
+      "batch": 256,
+      "bigram_keys": 210938,
+      "trigram_keys": 23437,
+      "ascendc_us_per_call": 25.931699201464653,
+      "pytorch_eager_us_per_call": 414.3111000303179,
+      "speedup": 15.977013184192616
+    }
+  },
+  "parity": {
+    "passed": true,
+    "prompts": 4,
+    "greedy_steps": 8,
+    "matched": 32,
+    "total": 32,
+    "max_logit_diff": 8.106231689453125e-05,
+    "logit_tolerance": 0.001,
+    "seconds": 0.9389064379502088,
+    "errors": [
+      2.288818359375e-05,
+      2.6702880859375e-05,
+      3.24249267578125e-05,
+      3.0517578125e-05,
+      8.106231689453125e-05,
+      7.82012939453125e-05,
+      3.814697265625e-05,
+      5.1975250244140625e-05
+    ],
+    "tokens": [
+      [
+        1584,
+        11297,
+        41,
+        41
+      ],
+      [
+        308,
+        7189,
+        4386,
+        712
+      ],
+      [
+        907,
+        284,
+        19909,
+        29818
+      ],
+      [
+        1766,
+        5246,
+        12,
+        14
+      ],
+      [
+        31,
+        14,
+        338,
+        7427
+      ],
+      [
+        7427,
+        7427,
+        4386,
+        199
+      ],
+      [
+        199,
+        199,
+        435,
+        7427
+      ],
+      [
+        7427,
+        7427,
+        2059,
+        199
+      ]
+    ]
+  },
+  "benchmarks": [
+    {
+      "prompts": 1,
+      "group_size": 1,
+      "seconds": 0.8626531950430945,
+      "total_seconds": 0.8855673270300031,
+      "prefill_seconds": 0.022914131986908615,
+      "generated": 96,
+      "tokens_per_second": 111.28458174342501,
+      "decode_steps": 96,
+      "ms_per_step": 8.985970781698901,
+      "graph_captures": 0,
+      "graph_replays": 95,
+      "batch": 1,
+      "cap": 96,
+      "passed": true,
+      "speedup_vs_baseline": 0.05364874662152863
+    },
+    {
+      "prompts": 16,
+      "group_size": 1,
+      "seconds": 1.1043976380024105,
+      "total_seconds": 1.1365731289843097,
+      "prefill_seconds": 0.0321754909818992,
+      "generated": 1536,
+      "tokens_per_second": 1390.8034091581853,
+      "decode_steps": 96,
+      "ms_per_step": 11.50414206252511,
+      "graph_captures": 0,
+      "graph_replays": 95,
+      "batch": 16,
+      "cap": 96,
+      "passed": true,
+      "speedup_vs_baseline": 0.670486949129358
+    },
+    {
+      "prompts": 100,
+      "group_size": 1,
+      "seconds": 2.4537600829498842,
+      "total_seconds": 2.5404992619296536,
+      "prefill_seconds": 0.08673917897976935,
+      "generated": 9600,
+      "tokens_per_second": 3912.362935034375,
+      "decode_steps": 96,
+      "ms_per_step": 25.560000864061294,
+      "graph_captures": 0,
+      "graph_replays": 95,
+      "batch": 100,
+      "cap": 96,
+      "passed": true,
+      "speedup_vs_baseline": 1.8860956702613505
+    },
+    {
+      "prompts": 256,
+      "group_size": 1,
+      "seconds": 5.013459051959217,
+      "total_seconds": 5.165901585947722,
+      "prefill_seconds": 0.1524425339885056,
+      "generated": 24576,
+      "tokens_per_second": 4902.0047327196,
+      "decode_steps": 96,
+      "ms_per_step": 52.22353179124184,
+      "graph_captures": 0,
+      "graph_replays": 95,
+      "batch": 256,
+      "cap": 96,
+      "passed": true,
+      "speedup_vs_baseline": 2.363188194834959
+    }
+  ],
+  "verified": true
 }

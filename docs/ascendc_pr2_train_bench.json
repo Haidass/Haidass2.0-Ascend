@@ -1,0 +1,113 @@
+{
+  "status": "passed",
+  "device": "npu:0",
+  "soc": "Ascend910_9382",
+  "npu_arch": "dav-2201",
+  "dtype": "float32",
+  "artifacts": [
+    {
+      "path": "/workspace/haidass_ascend_c.cpython-312-aarch64-linux-gnu.so",
+      "bytes": 954192,
+      "sha256": "0a02c8a13c7bd9aaf5fe73aa753d0bfec31c231d096b6a95aaeb7d51927e2e3a"
+    }
+  ],
+  "parity": {
+    "layer_0": {
+      "batch": 4,
+      "tokens": 2048,
+      "documents_per_sequence": [
+        5,
+        5,
+        5,
+        5
+      ],
+      "norm_weight_values": 64,
+      "max_abs_diff": 9.5367431640625e-07,
+      "v0_max_abs_diff": 0.0,
+      "grad_max_abs_diff": 2.288818359375e-05,
+      "grad_cosine": 1.0,
+      "gradients": {
+        "d_raw": {
+          "max_abs_diff": 1.430511474609375e-06,
+          "cosine": 1.0000001192092896
+        },
+        "d_canon_w": {
+          "max_abs_diff": 9.5367431640625e-06,
+          "cosine": 0.9999999403953552
+        },
+        "d_q_norm_w": {
+          "max_abs_diff": 2.288818359375e-05,
+          "cosine": 0.9999999403953552
+        },
+        "d_k_norm_w": {
+          "max_abs_diff": 1.9073486328125e-05,
+          "cosine": 1.0
+        },
+        "d_value_mix": {
+          "max_abs_diff": 0.0,
+          "cosine": 1.0
+        },
+        "d_v0": {
+          "max_abs_diff": 0.0,
+          "cosine": 1.0
+        }
+      },
+      "passed": true
+    },
+    "layer_residual": {
+      "batch": 4,
+      "tokens": 2048,
+      "documents_per_sequence": [
+        5,
+        5,
+        5,
+        5
+      ],
+      "norm_weight_values": 64,
+      "max_abs_diff": 9.5367431640625e-07,
+      "v0_max_abs_diff": 0.0,
+      "grad_max_abs_diff": 2.288818359375e-05,
+      "grad_cosine": 1.0,
+      "gradients": {
+        "d_raw": {
+          "max_abs_diff": 1.430511474609375e-06,
+          "cosine": 1.0000001192092896
+        },
+        "d_canon_w": {
+          "max_abs_diff": 9.5367431640625e-06,
+          "cosine": 1.0000001192092896
+        },
+        "d_q_norm_w": {
+          "max_abs_diff": 2.288818359375e-05,
+          "cosine": 0.9999999403953552
+        },
+        "d_k_norm_w": {
+          "max_abs_diff": 1.9073486328125e-05,
+          "cosine": 1.0
+        },
+        "d_value_mix": {
+          "max_abs_diff": 8.58306884765625e-06,
+          "cosine": 1.0
+        },
+        "d_v0": {
+          "max_abs_diff": 0.0,
+          "cosine": 1.0
+        }
+      },
+      "passed": true
+    }
+  },
+  "benchmark": {
+    "batch": 4,
+    "tokens": 2048,
+    "layers": 31,
+    "warmups": 1,
+    "iterations": 2,
+    "ascendc_ms_per_call": 110.4741754825227,
+    "pytorch_eager_ms_per_call": 138.1645544897765,
+    "ascendc_ms_per_layer": 3.5636830800813772,
+    "pytorch_eager_ms_per_layer": 4.456921112573435,
+    "speedup": 1.2506502437000264
+  },
+  "verified": true
+}
