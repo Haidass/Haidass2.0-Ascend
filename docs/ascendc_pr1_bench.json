@@ -1,0 +1,54 @@
+{
+  "status": "blocked_no_idle_die",
+  "verified": false,
+  "updated_at": "2026-12-16T00:59:02+08:00",
+  "soc": "Ascend910_9382",
+  "npu_arch": "dav-2201",
+  "cann": "9.2.0-beta.2",
+  "host_verification": {
+    "bisheng_device_compile": "passed",
+    "torch_npu_extension_link_and_import": "passed",
+    "python_compileall": "passed",
+    "cpu_ngram_and_sampler_self_test": "passed",
+    "qkv_reference_layout_max_abs_diff": 0.0
+  },
+  "artifacts": [
+    {
+      "path": "haidass_ascend_c.cpython-312-aarch64-linux-gnu.so",
+      "bytes": 880544,
+      "sha256": "69ec7afab28c2788e3557bf4f274b7227ba04e20267b063b29008f87bab30af8"
+    },
+    {
+      "path": "build/ascendc/haidass_kernels.o",
+      "sha256": "3dce37eccce98adde760292af804471466111217d691ae4025f0c61d1702a4de"
+    },
+    {
+      "path": "build/ascendc/haidass_launch.o",
+      "sha256": "f4d9a81714fe8c08b6e6328e432ef64ef6ac99eb611b24b26226ae8dd5ae90e7"
+    },
+    {
+      "path": "build/ascendc/haidass_extension.o",
+      "sha256": "b51dfda5ed8d19867b423c23a53e7d31be9712a3a255312abb3203b42266d428"
+    }
+  ],
+  "idle_die_policy": {
+    "allowed_dies": [0, 1, 2, 3, 4, 5, 6, 7],
+    "checks": 3,
+    "idle_die_found": false,
+    "last_observation": "Every die in 0-7 had a registered process; no NPU kernel was launched."
+  },
+  "kernel_parity": null,
+  "kernel_microbenchmarks": null,
+  "end_to_end_parity": null,
+  "benchmarks": [],
+  "baseline": {
+    "batch": 100,
+    "tokens_per_second": 2074.3183904834746
+  },
+  "blocked_gates": [
+    "FP32 and BF16 kernel parity on A3",
+    "native versus eager microseconds per call",
+    "32/32 exact greedy token match",
+    "decode tok/s and ms/step at B=1, 16, 100, 256"
+  ]
+}

@@ -1,0 +1,141 @@
+#include <torch/extension.h>
+#include <torch_npu/csrc/core/npu/NPUStream.h>
+
+#include "haidass_launch.h"
+
+namespace {
+
+void CheckFloat(const at::Tensor& tensor, const char* name)
+{
+    TORCH_CHECK(tensor.device().type() == c10::DeviceType::PrivateUse1,
+                name, " must be an NPU tensor");
+    TORCH_CHECK(tensor.scalar_type() == at::kFloat, name, " must be float32");
+    TORCH_CHECK(tensor.is_contiguous(), name, " must be contiguous");
+}
+
+void CheckInt64(const at::Tensor& tensor, const char* name)
+{
+    TORCH_CHECK(tensor.device().type() == c10::DeviceType::PrivateUse1,
+                name, " must be an NPU tensor");
+    TORCH_CHECK(tensor.scalar_type() == at::kLong, name, " must be int64");
+    TORCH_CHECK(tensor.is_contiguous(), name, " must be contiguous");
+}
+
+void CheckBool(const at::Tensor& tensor, const char* name)
+{
+    TORCH_CHECK(tensor.device().type() == c10::DeviceType::PrivateUse1,
+                name, " must be an NPU tensor");
+    TORCH_CHECK(tensor.scalar_type() == at::kBool, name, " must be bool");
+    TORCH_CHECK(tensor.is_contiguous(), name, " must be contiguous");
+}
+
+void CheckQkvArguments(
+    const at::Tensor& raw, const at::Tensor& canon, const at::Tensor& qNorm,
+    const at::Tensor& kNorm, const at::Tensor& cos, const at::Tensor& sin,
+    const at::Tensor& v0, const at::Tensor& valueMix, const at::Tensor& m1,
+    const at::Tensor& m2)
+{
+    CheckFloat(raw, "raw");
+    CheckFloat(canon, "canon");
+    CheckFloat(qNorm, "q_norm");
+    CheckFloat(kNorm, "k_norm");
+    CheckFloat(cos, "cos");
+    CheckFloat(sin, "sin");
+    CheckFloat(v0, "v0");
+    CheckFloat(valueMix, "value_mix");
+    CheckFloat(m1, "m1");
+    CheckFloat(m2, "m2");
+    TORCH_CHECK(raw.size(-1) == 1536, "raw last dimension must be 1536");
+    TORCH_CHECK(canon.numel() == 1536 * 3, "canon must contain [1536, 3]");
+    TORCH_CHECK(qNorm.numel() == 512 && kNorm.numel() == 512,
+                "Q/K norm weights must contain 512 values");
+    TORCH_CHECK(valueMix.numel() == 2, "value_mix must contain two values");
+    TORCH_CHECK(cos.numel() == raw.numel() / 1536 * 16 &&
+                sin.numel() == raw.numel() / 1536 * 16,
+                "cos/sin must contain 16 values per token row");
+    TORCH_CHECK(v0.numel() == raw.numel() / 3, "v0 must contain 512 values per token row");
+    TORCH_CHECK(m1.numel() == raw.numel() / 1536 && m2.numel() == raw.numel() / 1536,
+                "masks must contain one value per token row");
+}
+
+at::Tensor DecodeQkvPost(
+    at::Tensor raw, at::Tensor history, at::Tensor canon, at::Tensor qNorm,
+    at::Tensor kNorm, at::Tensor cos, at::Tensor sin, at::Tensor v0,
+    at::Tensor valueMix, at::Tensor m1, at::Tensor m2, double eps,
+    bool firstLayer)
+{
+    CheckQkvArguments(raw, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2);
+    CheckFloat(history, "history");
+    TORCH_CHECK(raw.dim() == 2 || (raw.dim() == 3 && raw.size(1) == 1),
+                "decode raw must be [B, 1536] or [B, 1, 1536]");
+    const uint32_t rows = raw.size(0);
+    TORCH_CHECK(history.numel() == rows * 2 * 1536,
+                "history must contain [B, 2, 1536]");
+    at::Tensor output = at::empty_like(raw);
+    LaunchDecodeQkvPost(
+        raw.data_ptr(), history.data_ptr(), canon.data_ptr(), qNorm.data_ptr(),
+        kNorm.data_ptr(), cos.data_ptr(), sin.data_ptr(), v0.data_ptr(),
+        valueMix.data_ptr(), m1.data_ptr(), m2.data_ptr(), output.data_ptr(),
+        rows, static_cast<float>(eps), firstLayer,
+        c10_npu::getCurrentNPUStream(raw.device().index()).stream());
+    return output;
+}
+
+at::Tensor PackedQkvPostFwd(
+    at::Tensor raw, at::Tensor canon, at::Tensor qNorm, at::Tensor kNorm,
+    at::Tensor cos, at::Tensor sin, at::Tensor v0, at::Tensor valueMix,
+    at::Tensor m1, at::Tensor m2, double eps, bool firstLayer)
+{
+    CheckQkvArguments(raw, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2);
+    TORCH_CHECK(raw.dim() == 3 && raw.size(2) == 1536,
+                "packed raw must be [B, T, 1536]");
+    const uint32_t batch = raw.size(0);
+    const uint32_t tokens = raw.size(1);
+    at::Tensor output = at::empty_like(raw);
+    LaunchPackedQkvPostFwd(
+        raw.data_ptr(), canon.data_ptr(), qNorm.data_ptr(), kNorm.data_ptr(),
+        cos.data_ptr(), sin.data_ptr(), v0.data_ptr(), valueMix.data_ptr(),
+        m1.data_ptr(), m2.data_ptr(), output.data_ptr(), batch * tokens,
+        tokens, static_cast<float>(eps), firstLayer,
+        c10_npu::getCurrentNPUStream(raw.device().index()).stream());
+    return output;
+}
+
+at::Tensor NgramLookup(
+    at::Tensor tail, at::Tensor bounds, at::Tensor token, at::Tensor boundary,
+    at::Tensor bigramKeys, at::Tensor bigramRows, at::Tensor trigramKeys,
+    at::Tensor trigramRows, at::Tensor table, int64_t vocab)
+{
+    CheckInt64(tail, "tail");
+    CheckBool(bounds, "bounds");
+    CheckInt64(token, "token");
+    CheckBool(boundary, "boundary");
+    CheckInt64(bigramKeys, "bigram_keys");
+    CheckInt64(bigramRows, "bigram_rows");
+    CheckInt64(trigramKeys, "trigram_keys");
+    CheckInt64(trigramRows, "trigram_rows");
+    CheckFloat(table, "table");
+    const uint32_t batch = token.numel();
+    TORCH_CHECK(tail.numel() == batch * 2 && bounds.numel() == batch * 2,
+                "tail/bounds must contain [B, 2]");
+    TORCH_CHECK(boundary.numel() == batch, "boundary must contain B values");
+    TORCH_CHECK(table.dim() == 2 && table.size(1) == 64,
+                "table must be [rows, 64]");
+    at::Tensor output = at::empty({batch, 64}, table.options());
+    LaunchNgramLookup(
+        tail.data_ptr(), bounds.data_ptr(), token.data_ptr(), boundary.data_ptr(),
+        bigramKeys.data_ptr(), bigramRows.data_ptr(), trigramKeys.data_ptr(),
+        trigramRows.data_ptr(), table.data_ptr(), output.data_ptr(), batch,
+        bigramKeys.numel(), trigramKeys.numel(), vocab,
+        c10_npu::getCurrentNPUStream(table.device().index()).stream());
+    return output;
+}
+
+}  // namespace
+
+PYBIND11_MODULE(TORCH_EXTENSION_NAME, module)
+{
+    module.def("haidass_decode_qkv_post_ascendc", &DecodeQkvPost);
+    module.def("haidass_packed_qkv_post_fwd_ascendc", &PackedQkvPostFwd);
+    module.def("haidass_ngram_lookup_ascendc", &NgramLookup);
+}

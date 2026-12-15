@@ -1,0 +1,554 @@
+import gc
+import time
+from pathlib import Path
+
+import torch
+import torch.nn.functional as F
+
+from ..kernels.ngram import ngram_last
+from ..kernels.ascendc import (
+    haidass_decode_qkv_post_ascendc,
+    haidass_ngram_lookup_ascendc,
+    haidass_packed_qkv_post_fwd_ascendc,
+)
+
+torch_npu = None
+
+PAD = 36802
+EOS = (0, 36801)
+
+
+def chat_ids(history):
+    from core import TOKENIZER as tok, ids_for
+
+    suffix = tok.encode("<|im_start|>assistant\n", add_special_tokens=False).ids
+    return ids_for(history)[0] + suffix
+
+
+def pad(seqs):
+    width = max(map(len, seqs))
+    return torch.tensor(
+        [[PAD] * (width - len(seq)) + seq for seq in seqs], dtype=torch.long
+    )
+
+
+def decode_sequences(sequences, tokenizer, stops=EOS):
+    result = []
+    for sequence in sequences:
+        end = next((i for i, token in enumerate(sequence) if token in stops), len(sequence))
+        result.append(
+            dict(
+                text=tokenizer.decode(sequence[:end], skip_special_tokens=True).strip(),
+                tokens=end,
+                eos=end < len(sequence),
+            )
+        )
+    return result
+
+
+def sample_nucleus(logits, uniform=None, temperature=0.8, top_p=0.95):
+    if temperature <= 0 or not 0 < top_p <= 1:
+        raise ValueError("temperature must be positive and top_p must be in (0, 1]")
+    device = logits.device
+    if uniform is None:
+        uniform = torch.rand(len(logits), device=device)
+    elif uniform.device != device:
+        uniform = uniform.to(device, non_blocking=True)
+    values = logits.float().clone()
+    values[:, 36800] = -torch.inf
+    values[:, 36802:] = -torch.inf
+    probabilities = torch.softmax(values / temperature, dim=-1)
+    sorted_prob, indices = torch.sort(probabilities, dim=-1, descending=True)
+    mass = sorted_prob.cumsum(dim=-1)
+    stop = (mass < top_p).sum(dim=1, keepdim=True).clamp_max(mass.size(1) - 1)
+    norm = mass.gather(1, stop)
+    selected = (mass < uniform[:, None] * norm).sum(dim=1, keepdim=True)
+    selected = torch.minimum(stop, selected)
+    token = indices.gather(1, selected)[:, 0]
+    chosen = sorted_prob.gather(1, selected)[:, 0]
+    return token, (chosen / norm[:, 0]).log()
+
+
+class _DecodeState:
+    def __init__(self, batch, layers, max_seq_len, device, cache_dtype):
+        self.batch = batch
+        self.device = device
+        self.token = torch.zeros((batch, 1), dtype=torch.long, device=device)
+        self.tail = torch.zeros((batch, 2), dtype=torch.long, device=device)
+        self.bounds = torch.zeros((batch, 2), dtype=torch.bool, device=device)
+        self.last_pos = torch.zeros((batch, 1), dtype=torch.long, device=device)
+        self.current_seg = torch.zeros((batch, 1), dtype=torch.long, device=device)
+        self.write_index = torch.zeros(1, dtype=torch.long, device=device)
+        self.v0 = torch.zeros((batch, 1, 8, 64), dtype=torch.float32, device=device)
+        self.raw = [
+            torch.zeros((batch, 2, 1536), dtype=torch.float32, device=device)
+            for _ in range(layers)
+        ]
+        self.layers = layers
+        self.max_seq_len = max_seq_len
+        self.cache_dtype = cache_dtype
+        self.caches = {}
+        self.graphs = {}
+        self.captures = 0
+        self.replays = 0
+
+    def ensure_cache(self, bucket):
+        if bucket not in self.caches:
+            keys = [
+                torch.zeros(
+                    (self.batch, 8, bucket, 64),
+                    dtype=self.cache_dtype,
+                    device=self.device,
+                )
+                for _ in range(self.layers)
+            ]
+            values = [
+                torch.zeros(
+                    (self.batch, 8, bucket, 64),
+                    dtype=self.cache_dtype,
+                    device=self.device,
+                )
+                for _ in range(self.layers)
+            ]
+            segments = torch.zeros(
+                (self.batch, bucket), dtype=torch.long, device=self.device
+            )
+            self.caches[bucket] = (keys, values, segments)
+        return self.caches[bucket]
+
+    def snapshot(self, cache):
+        keys, values, segments = cache
+        tensors = [
+            self.token,
+            self.tail,
+            self.bounds,
+            self.last_pos,
+            self.current_seg,
+            self.write_index,
+            self.v0,
+            *self.raw,
+            *keys,
+            *values,
+            segments,
+        ]
+        return tensors, [tensor.clone() for tensor in tensors]
+
+    @staticmethod
+    def restore(snapshot):
+        tensors, saved = snapshot
+        for tensor, value in zip(tensors, saved):
+            tensor.copy_(value)
+
+
+class Engine:
+    def __init__(
+        self,
+        path,
+        device="npu:0",
+        max_seq_len=2048,
+        use_graph=True,
+        attention="fused",
+        ngram_backend="searchsorted",
+        qkv_backend="eager",
+        graph_warmups=2,
+    ):
+        global torch_npu
+        if torch_npu is None:
+            import torch_npu as runtime
+
+            torch_npu = runtime
+        from core import TOKENIZER as tok, build
+
+        checkpoint = Path(path)
+        if checkpoint.is_dir():
+            checkpoint = checkpoint / "model.safetensors"
+        self.device = device
+        torch.npu.set_device(device)
+        torch.npu.matmul.allow_hf32 = False
+        model = build(ckpt=str(checkpoint)).eval()
+        ngram = model.model.ngram
+        self.lookup = type(ngram)(model.config)
+        for key, value in ngram.named_buffers():
+            setattr(self.lookup, key, value.detach().cpu().clone())
+        frequency = torch.arange(max_seq_len)[:, None] * model.model.rope_inv_freq("cpu")
+        self.cs_cpu = torch.stack([frequency.cos(), frequency.sin()])
+        self.cs = self.cs_cpu.to(device)
+        self.m = model.model.to(device)
+        self.net = model
+        self.tok = tok
+        self.max_seq_len = max_seq_len
+        self.use_graph = use_graph
+        self.attention = attention
+        self.ngram_backend = ngram_backend
+        self.qkv_backend = qkv_backend
+        self.graph_warmups = graph_warmups
+        self.cache_dtype = torch.float16 if attention == "fused" else torch.float32
+        self.states = {}
+        self.state = None
+        self.length = 0
+        self.speed = {}
+
+    def _bucket(self, length):
+        for bucket in (128, 256, 512, 1024, 2048):
+            if length <= bucket <= self.max_seq_len:
+                return bucket
+        if length <= self.max_seq_len:
+            return self.max_seq_len
+        raise ValueError(f"sequence length {length} exceeds {self.max_seq_len}")
+
+    @staticmethod
+    def _rms(value, module):
+        return torch_npu.npu_rms_norm(value.float(), module.weight, module.eps)[0]
+
+    @staticmethod
+    def _rope(value, cs):
+        cos, sin = cs.unbind()
+        left, right = value[..., :32].chunk(2, -1)
+        return torch.cat(
+            (left * cos - right * sin, left * sin + right * cos, value[..., 32:]), -1
+        )
+
+    @torch.inference_mode()
+    def start(self, x):
+        if x.ndim != 2:
+            raise ValueError("start expects [batch, sequence] token IDs")
+        batch, width = x.shape
+        if width > self.max_seq_len:
+            raise ValueError("prompt exceeds max_seq_len")
+        if batch not in self.states:
+            self.states[batch] = _DecodeState(
+                batch,
+                len(self.m.layers),
+                self.max_seq_len,
+                self.device,
+                self.cache_dtype,
+            )
+        state = self.states[batch]
+        self.state = state
+        self.length = 0
+        bucket = self._bucket(width)
+        self.active_bucket = bucket
+        cache = state.ensure_cache(bucket)
+        keys, values, segment_cache = cache
+        cpu = x.detach().cpu()
+        ids = cpu
+        boundary = cpu == PAD
+        boundary[:, 0] = True
+        boundary[:, 1:] |= (cpu[:, :-1] == PAD) | (cpu[:, :-1] == 0)
+        bigram, trigram = self.lookup.rows(ids, boundary)
+        gram = torch.where(trigram != 0, trigram, bigram).contiguous().to(self.device)
+        segment = boundary.long().cumsum(1)
+        positions = torch.arange(width).expand_as(cpu)
+        positions = positions - torch.where(boundary, positions, 0).cummax(1).values
+        bad = segment[:, :, None] != segment[:, None, :]
+        bad |= torch.ones(width, width, dtype=torch.bool).triu(1)
+        mask = bad[:, None].to(self.device)
+        cs = self.cs_cpu[:, positions].unsqueeze(-2).to(self.device)
+        m1 = (positions >= 1).float().unsqueeze(-1).to(self.device)
+        m2 = (positions >= 2).float().unsqueeze(-1).to(self.device)
+        x_device = cpu.to(self.device)
+        m = self.m
+        h = m.embed_tokens(x_device).float()
+        v0 = None
+        for i, block in enumerate(m.layers):
+            if i == 2:
+                h = h + F.linear(F.embedding(gram, m.ngram.table), m.ngram.proj).float()
+            attention = block.self_attn
+            z = self._rms(h, block.input_layernorm)
+            raw = attention.qkv_proj(z).float()
+            history = F.pad(raw, (0, 0, 2, 0))
+            if self.qkv_backend == "ascendc":
+                if v0 is None:
+                    v0 = torch.empty(
+                        (batch, width, 8, 64), dtype=torch.float32, device=self.device
+                    )
+                combined = haidass_packed_qkv_post_fwd_ascendc(
+                    raw, attention.canon, attention.q_norm.weight,
+                    attention.k_norm.weight, cs[0].squeeze(-2), cs[1].squeeze(-2),
+                    v0, attention.value_mix, m1, m2, attention.q_norm.eps, i == 0,
+                )
+                q, k, v = combined.view(batch, width, 3, 8, 64).unbind(2)
+                q = q.transpose(1, 2)
+                k = k.transpose(1, 2)
+            else:
+                combined = (
+                    raw
+                    + raw * attention.canon[:, 0]
+                    + history[:, 1:-1] * m1 * attention.canon[:, 1]
+                    + history[:, :-2] * m2 * attention.canon[:, 2]
+                )
+                q, k, v = combined.view(batch, width, 3, 8, 64).unbind(2)
+                q = self._rope(self._rms(q.contiguous(), attention.q_norm), cs).transpose(1, 2)
+                k = self._rope(self._rms(k.contiguous(), attention.k_norm), cs).transpose(1, 2)
+                if i == 0:
+                    v0 = v
+                else:
+                    v = attention.value_mix[0] * v + attention.value_mix[1] * v0
+            v = v.transpose(1, 2)
+            keys[i][:, :, :width].copy_(k)
+            values[i][:, :, :width].copy_(v)
+            state.raw[i].copy_(history[:, -2:].to(self.device))
+            scores = (q @ k.transpose(2, 3)) * 0.125
+            probability = scores.float().masked_fill(mask, -float("inf")).softmax(-1)
+            output = (probability @ v).transpose(1, 2)
+            gate = attention.w_gate(z).float().sigmoid().unsqueeze(-1)
+            h = h + attention.o_proj((output.float() * gate).reshape(batch, width, 512)).float()
+            gated = block.mlp.gate_up_proj(self._rms(h, block.post_attention_layernorm))
+            h = h + block.mlp.down_proj(torch_npu.npu_swiglu(gated, dim=-1)).float()
+        state.tail.copy_(ids[:, -2:].to(self.device))
+        state.bounds.copy_(boundary[:, -2:].to(self.device))
+        state.last_pos.copy_(positions[:, -1:].to(self.device))
+        state.current_seg.copy_(segment[:, -1:].to(self.device))
+        segment_cache[:, :width].copy_(segment.to(self.device))
+        state.write_index.fill_(width)
+        state.v0.copy_(v0[:, -1:])
+        state.token.copy_(x_device[:, -1:])
+        self.length = width
+        return F.linear(self._rms(h[:, -1].contiguous(), m.norm), m.embed_tokens.weight).float()
+
+    def _decode(self, bucket):
+        state = self.state
+        x = state.token
+        batch = state.batch
+        keys, values, segment_cache = state.caches[bucket]
+        boundary = (x == PAD) | (state.tail[:, -1:] == PAD) | (state.tail[:, -1:] == 0)
+        if self.ngram_backend == "ascendc":
+            gram = haidass_ngram_lookup_ascendc(
+                self.m.ngram, state.tail, state.bounds, x, boundary
+            )
+        else:
+            gram = ngram_last(
+                self.m.ngram,
+                state.tail,
+                state.bounds,
+                x,
+                boundary,
+                self.ngram_backend,
+            )
+        next_tail = torch.cat((state.tail[:, 1:2], x), 1)
+        next_bounds = torch.cat((state.bounds[:, 1:2], boundary), 1)
+        state.tail.copy_(next_tail)
+        state.bounds.copy_(next_bounds)
+        state.current_seg.add_(boundary.long())
+        positions = torch.where(boundary, 0, state.last_pos + 1)
+        state.last_pos.copy_(positions)
+        segment_cache.index_copy_(1, state.write_index, state.current_seg)
+        cs = self.cs[:, positions].unsqueeze(-2)
+        m1 = (positions >= 1).float().unsqueeze(-1)
+        m2 = (positions >= 2).float().unsqueeze(-1)
+        absolute = torch.arange(bucket, device=self.device)[None, :]
+        mask = (segment_cache != state.current_seg) | (absolute > state.write_index)
+        mask = mask[:, None, None, :]
+        m = self.m
+        h = m.embed_tokens(x).float()
+        for i, block in enumerate(m.layers):
+            if i == 2:
+                if self.ngram_backend == "ascendc":
+                    h = h + F.linear(gram, m.ngram.proj).float().unsqueeze(1)
+                else:
+                    h = h + F.linear(F.embedding(gram, m.ngram.table), m.ngram.proj).float()
+            attention = block.self_attn
+            z = self._rms(h, block.input_layernorm)
+            raw = attention.qkv_proj(z).float()
+            if self.qkv_backend == "ascendc":
+                combined = haidass_decode_qkv_post_ascendc(
+                    raw, state.raw[i], attention.canon, attention.q_norm.weight,
+                    attention.k_norm.weight, cs[0], cs[1], state.v0,
+                    attention.value_mix, m1, m2, attention.q_norm.eps, i == 0,
+                )
+                q, k, v = combined.view(batch, 1, 3, 8, 64).unbind(2)
+            else:
+                history = torch.cat((state.raw[i], raw), dim=1)
+                combined = (
+                    raw
+                    + raw * attention.canon[:, 0]
+                    + history[:, 1:2] * m1 * attention.canon[:, 1]
+                    + history[:, 0:1] * m2 * attention.canon[:, 2]
+                )
+                state.raw[i].copy_(history[:, 1:])
+                q, k, v = combined.view(batch, 1, 3, 8, 64).unbind(2)
+                q = self._rope(self._rms(q.contiguous(), attention.q_norm), cs)
+                k = self._rope(self._rms(k.contiguous(), attention.k_norm), cs)
+                if i == 0:
+                    state.v0.copy_(v)
+                else:
+                    v = attention.value_mix[0] * v + attention.value_mix[1] * state.v0
+            q = q.transpose(1, 2).contiguous()
+            k = k.transpose(1, 2).contiguous()
+            v = v.transpose(1, 2).contiguous()
+            keys[i].index_copy_(2, state.write_index, k.to(self.cache_dtype))
+            values[i].index_copy_(2, state.write_index, v.to(self.cache_dtype))
+            if self.attention == "fused":
+                output = torch_npu.npu_fused_infer_attention_score(
+                    q.to(self.cache_dtype),
+                    keys[i],
+                    values[i],
+                    atten_mask=mask,
+                    num_heads=8,
+                    scale=0.125,
+                    input_layout="BNSD",
+                    inner_precise=0,
+                )[0].transpose(1, 2)
+            else:
+                scores = (q @ keys[i].transpose(2, 3)) * 0.125
+                probability = scores.float().masked_fill(mask, -float("inf")).softmax(-1)
+                output = (probability @ values[i]).transpose(1, 2)
+            gate = attention.w_gate(z).float().sigmoid().unsqueeze(-1)
+            h = h + attention.o_proj((output.float() * gate).reshape(batch, 1, 512)).float()
+            gated = block.mlp.gate_up_proj(self._rms(h, block.post_attention_layernorm))
+            h = h + block.mlp.down_proj(torch_npu.npu_swiglu(gated, dim=-1)).float()
+        state.write_index.add_(1)
+        return F.linear(self._rms(h[:, -1].contiguous(), m.norm), m.embed_tokens.weight).float()
+
+    def _capture(self, bucket):
+        state = self.state
+        cache = state.caches[bucket]
+        snapshot = state.snapshot(cache)
+        graph = torch.npu.NPUGraph()
+        try:
+            stream = torch.npu.Stream()
+            stream.wait_stream(torch.npu.current_stream())
+            with torch.npu.stream(stream):
+                for _ in range(self.graph_warmups):
+                    self._decode(bucket)
+            torch.npu.current_stream().wait_stream(stream)
+            state.restore(snapshot)
+            torch.npu.synchronize()
+            with torch.npu.graph(graph):
+                output = self._decode(bucket)
+            state.graphs[bucket] = (graph, output)
+            state.captures += 1
+        finally:
+            state.restore(snapshot)
+
+    @torch.inference_mode()
+    def step(self, x):
+        state = self.state
+        if state is None or x.ndim != 2 or x.shape != (state.batch, 1):
+            raise ValueError("step expects one token per active batch row")
+        if self.length >= self.max_seq_len:
+            raise ValueError("decode exceeds max_seq_len")
+        state.token.copy_(x.to(self.device))
+        end = self.length + 1
+        bucket = self._bucket(end)
+        if bucket != self.active_bucket:
+            old_keys, old_values, old_segments = state.caches[self.active_bucket]
+            old_width = self.active_bucket
+            new_keys, new_values, new_segments = state.ensure_cache(bucket)
+            for old_k, old_v, new_k, new_v in zip(old_keys, old_values, new_keys, new_values):
+                new_k[:, :, :old_width].copy_(old_k)
+                new_v[:, :, :old_width].copy_(old_v)
+            new_segments[:, :old_width].copy_(old_segments)
+            self.active_bucket = bucket
+        if self.use_graph:
+            if bucket not in state.graphs:
+                self._capture(bucket)
+            graph, output = state.graphs[bucket]
+            graph.replay()
+            state.replays += 1
+        else:
+            output = self._decode(bucket)
+        self.length = end
+        return output
+
+    @torch.inference_mode()
+    def generate(
+        self,
+        histories,
+        cap=96,
+        temperature=0,
+        top_p=0.95,
+        group_size=1,
+        uniforms=None,
+        seed=None,
+        stop_at_eos=True,
+        time_generation=False,
+    ):
+        expanded = [history for history in histories for _ in range(group_size)]
+        prompts = pad([chat_ids(history) for history in expanded])
+        batch = len(prompts)
+        if prompts.size(1) + cap > self.max_seq_len:
+            raise ValueError("prompt plus cap exceeds max_seq_len")
+        if temperature and uniforms is None:
+            generator = None
+            if seed is not None:
+                generator = torch.Generator(device=self.device)
+                generator.manual_seed(seed)
+            uniforms = torch.rand(
+                (batch, cap), device=self.device, generator=generator
+            )
+        elif uniforms is not None:
+            if uniforms.shape != (batch, cap):
+                raise ValueError("uniforms must have shape [batch, cap]")
+            uniforms = uniforms.to(self.device, non_blocking=True)
+        synchronize = torch.npu.synchronize if time_generation else lambda: None
+        synchronize()
+        begin = time.perf_counter()
+        logits = self.start(prompts)
+        synchronize()
+        decode_begin = time.perf_counter()
+        tokens = torch.empty((cap, batch), dtype=torch.long, device=self.device)
+        logprobs = torch.zeros((cap, batch), dtype=torch.float32, device=self.device)
+        finished = torch.zeros(batch, dtype=torch.bool, device=self.device)
+        captures_begin = sum(state.captures for state in self.states.values())
+        replays_begin = sum(state.replays for state in self.states.values())
+        for step in range(cap):
+            if temperature:
+                next_token, logprob = sample_nucleus(
+                    logits, uniforms[:, step], temperature, top_p
+                )
+            else:
+                next_token = logits.argmax(-1)
+                logprob = torch.zeros(batch, dtype=torch.float32, device=self.device)
+            tokens[step].copy_(next_token)
+            logprobs[step].copy_(logprob)
+            if stop_at_eos:
+                finished |= (next_token == 36801) | (next_token == 0)
+                next_token = torch.where(finished, PAD, next_token)
+            if step + 1 < cap:
+                logits = self.step(next_token[:, None])
+        synchronize()
+        elapsed = time.perf_counter() - decode_begin
+        total_elapsed = time.perf_counter() - begin
+        token_list = tokens.transpose(0, 1).cpu().tolist()
+        logprob_list = logprobs.transpose(0, 1).cpu().tolist()
+        results = decode_sequences(token_list, self.tok)
+        generated = batch * cap if not stop_at_eos else sum(
+            row["tokens"] + int(row["eos"]) for row in results
+        )
+        self.speed = dict(
+            prompts=batch,
+            group_size=group_size,
+            seconds=elapsed,
+            total_seconds=total_elapsed,
+            prefill_seconds=total_elapsed - elapsed,
+            generated=generated,
+            tokens_per_second=generated / elapsed,
+            decode_steps=cap,
+            ms_per_step=1000 * elapsed / cap,
+            graph_captures=sum(state.captures for state in self.states.values()) - captures_begin,
+            graph_replays=sum(state.replays for state in self.states.values()) - replays_begin,
+        )
+        return dict(
+            results=results,
+            sequences=token_list,
+            behavior_logprobs=logprob_list,
+            speed=self.speed,
+        )
+
+    @torch.inference_mode()
+    def chat(self, histories, cap):
+        output = self.generate(histories, cap=cap)
+        print("GEN", self.speed, flush=True)
+        return output["results"]
+
+    def parity(self):
+        from ..bench.bench_decode import verify_parity
+
+        return verify_parity(self)
+
+    def release(self):
+        self.states.clear()
+        self.state = None
+        gc.collect()
+        torch.npu.empty_cache()

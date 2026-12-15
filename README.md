@@ -28,11 +28,11 @@ Single-node multi-NPU training and inference optimization library for **Haidass 
 1. **Inference / Rollout Acceleration (`haidass_ascend/infer/`)**
    - Static KV-cache + `torch.npu.NPUGraph` / ACLGraph decode capture
    - Ascend fused decode attention (`npu_fused_infer_attention_score` / `npu_incre_flash_attention`)
-   - Fused Triton-Ascend / TileLang kernels for `canon(2-tap) + QK-Norm + Partial-RoPE` and `head_gate + o_proj`
+   - Native Ascend C kernels for `canon(2-tap) + QK-Norm + Partial-RoPE + value residual` and `head_gate + o_proj`
    - Device-resident incremental N-gram lookup without host sync
    - **Target**: **5,000–10,000+ tok/s per die** (directly accelerating GRPO rollouts & evaluation by 3×–5×)
 2. **Single-Node Multi-NPU Training Acceleration (`haidass_ascend/train/`)**
-   - Fused Triton-Ascend / TileLang kernels for packed `canon` conv + boundary mask + `QK-Norm + Partial-RoPE`
+   - Native Ascend C packed `canon` conv + boundary mask + `QK-Norm + Partial-RoPE + value residual` forward and backward
    - Fused chunked/vector cross-entropy & GRPO logprob/KL kernel (reducing peak memory and launch overhead)
    - `npu_fusion_attention_v3` / ACLGraph / micro-batch & HCCL communication overlap tuning
    - **Target**: **650K–800K+ tok/s on 16 dies** and 2×–3× faster GRPO policy updates
@@ -44,10 +44,11 @@ Single-node multi-NPU training and inference optimization library for **Haidass 
 
 ```text
 Haidass2.0-Ascend/
+├── csrc/ascendc/ # dav-2201 Ascend C kernels, stream launchers, PyBind extension
 ├── haidass_ascend/
 │   ├── train/      # Multi-NPU HCCL DDP, TND packing, GRPO training kernels
 │   ├── infer/      # Batched KV-cache, ACLGraph decode, multi-die rollout
-│   ├── kernels/    # Triton-Ascend / TileLang / torch_npu custom fused ops
+│   ├── kernels/    # Native Ascend C tensor adapters and torch_npu fused ops
 │   └── bench/      # Parity verification and throughput/AICore harnesses
 ├── docs/           # Architecture notes, kernel profiling, benchmark tables
 └── scripts/        # Container & torchrun launch scripts for Atlas 800T A3

@@ -1,0 +1,20 @@
+#pragma once
+
+#include <cstdint>
+#include <acl/acl_rt.h>
+
+void LaunchDecodeQkvPost(
+    void* raw, void* history, void* canon, void* qNorm, void* kNorm,
+    void* cos, void* sin, void* v0, void* valueMix, void* m1, void* m2,
+    void* output, uint32_t rows, float eps, uint32_t firstLayer, aclrtStream stream);
+
+void LaunchPackedQkvPostFwd(
+    void* raw, void* canon, void* qNorm, void* kNorm, void* cos, void* sin,
+    void* v0, void* valueMix, void* m1, void* m2, void* output, uint32_t rows,
+    uint32_t tokens, float eps, uint32_t firstLayer, aclrtStream stream);
+
+void LaunchNgramLookup(
+    void* tail, void* bounds, void* token, void* boundary, void* bigramKeys,
+    void* bigramRows, void* trigramKeys, void* trigramRows, void* table,
+    void* output, uint32_t batch, uint32_t bigramCount, uint32_t trigramCount,
+    int64_t vocab, aclrtStream stream);
