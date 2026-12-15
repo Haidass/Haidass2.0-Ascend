@@ -292,10 +292,11 @@ public:
     }
 
     __aicore__ inline void InitKvCache(
-        GM_ADDR kCache, GM_ADDR vCache, GM_ADDR stepPos, uint32_t maxLen)
+        GM_ADDR kCache, GM_ADDR vCache, GM_ADDR ropePos, GM_ADDR stepPos, uint32_t maxLen)
     {
         kCacheGm.SetGlobalBuffer((__gm__ bfloat16_t*)kCache);
         vCacheGm.SetGlobalBuffer((__gm__ bfloat16_t*)vCache);
+        ropePosGm.SetGlobalBuffer((__gm__ int64_t*)ropePos);
         stepPosGm.SetGlobalBuffer((__gm__ int64_t*)stepPos);
         this->maxLen = maxLen;
         this->fuseKvCache = true;
@@ -339,8 +340,10 @@ public:
             DataCopy(previous1Input,
                      historyGm[(uint64_t)row * 2 * QKV_WIDTH + QKV_WIDTH], QKV_WIDTH);
             DataCopy(previous2Input, historyGm[(uint64_t)row * 2 * QKV_WIDTH], QKV_WIDTH);
-            DataCopy(cosLocal, cosGm[(uint64_t)row * ROPE_HALF], ROPE_HALF);
-            DataCopy(sinLocal, sinGm[(uint64_t)row * ROPE_HALF], ROPE_HALF);
+            const uint64_t ropePosition = fuseKvCache ?
+                (uint64_t)ropePosGm.GetValue(row) : (uint64_t)row;
+            DataCopy(cosLocal, cosGm[ropePosition * ROPE_HALF], ROPE_HALF);
+            DataCopy(sinLocal, sinGm[ropePosition * ROPE_HALF], ROPE_HALF);
             if (!firstLayer) {
                 DataCopy(v0Input, v0Gm[(uint64_t)row * VALUE_WIDTH], VALUE_WIDTH);
             }
@@ -458,23 +461,180 @@ private:
     GlobalTensor<bfloat16_t> rawGm, historyGm, canonGm, qNormGm, kNormGm;
     GlobalTensor<bfloat16_t> v0Gm, valueMixGm, outputGm, kCacheGm, vCacheGm;
     GlobalTensor<float> cosGm, sinGm, m1Gm, m2Gm;
-    GlobalTensor<int64_t> stepPosGm;
+    GlobalTensor<int64_t> ropePosGm, stepPosGm;
     uint32_t rows, maxLen;
     float eps;
     bool firstLayer, fuseKvCache;
 };
 
+class HeadGateBf16Kernel {
+public:
+    __aicore__ inline void Init(GM_ADDR attention, GM_ADDR gate, GM_ADDR output, uint32_t rows)
+    {
+        attentionGm.SetGlobalBuffer((__gm__ bfloat16_t*)attention);
+        gateGm.SetGlobalBuffer((__gm__ bfloat16_t*)gate);
+        outputGm.SetGlobalBuffer((__gm__ bfloat16_t*)output);
+        this->rows = rows;
+        pipe.InitBuffer(attentionInputBuffer, VALUE_WIDTH * sizeof(bfloat16_t));
+        pipe.InitBuffer(outputBuffer, VALUE_WIDTH * sizeof(bfloat16_t));
+        pipe.InitBuffer(attentionBuffer, VALUE_WIDTH * sizeof(float));
+        pipe.InitBuffer(workBuffer, VALUE_WIDTH * sizeof(float));
+        pipe.InitBuffer(gateBuffer, 2 * HEAD_DIM * sizeof(float));
+    }
+
+    __aicore__ inline void Process()
+    {
+        LocalTensor<bfloat16_t> attentionInput = attentionInputBuffer.Get<bfloat16_t>();
+        LocalTensor<bfloat16_t> output = outputBuffer.Get<bfloat16_t>();
+        LocalTensor<float> attention = attentionBuffer.Get<float>();
+        LocalTensor<float> work = workBuffer.Get<float>();
+        LocalTensor<float> gateWork = gateBuffer.Get<float>();
+        for (uint32_t row = GetBlockIdx(); row < rows; row += GetBlockNum()) {
+            DataCopy(attentionInput, attentionGm[(uint64_t)row * VALUE_WIDTH], VALUE_WIDTH);
+            PipeBarrier<PIPE_ALL>();
+            Cast(attention, attentionInput, RoundMode::CAST_NONE, VALUE_WIDTH);
+            for (uint32_t head = 0; head < 8; ++head) {
+                gateWork.SetValue(head, -ToFloat(gateGm.GetValue(row * 8 + head)));
+            }
+            PipeBarrier<PIPE_ALL>();
+            Exp(gateWork, gateWork, 8);
+            Adds(gateWork, gateWork, 1.0f, 8);
+            Duplicate(gateWork[HEAD_DIM], 1.0f, 8);
+            Div(gateWork, gateWork[HEAD_DIM], gateWork, 8);
+            PipeBarrier<PIPE_ALL>();
+            for (uint32_t head = 0; head < 8; ++head) {
+                Muls(work[head * HEAD_DIM], attention[head * HEAD_DIM],
+                     gateWork.GetValue(head), HEAD_DIM);
+            }
+            PipeBarrier<PIPE_ALL>();
+            Cast(output, work, RoundMode::CAST_RINT, VALUE_WIDTH);
+            PipeBarrier<PIPE_ALL>();
+            DataCopy(outputGm[(uint64_t)row * VALUE_WIDTH], output, VALUE_WIDTH);
+            PipeBarrier<PIPE_ALL>();
+        }
+    }
+
+private:
+    TPipe pipe;
+    TBuf<TPosition::VECCALC> attentionInputBuffer, outputBuffer, attentionBuffer, workBuffer;
+    TBuf<TPosition::VECCALC> gateBuffer;
+    GlobalTensor<bfloat16_t> attentionGm, gateGm, outputGm;
+    uint32_t rows;
+};
+
+class ResidualRmsNormBf16Kernel {
+public:
+    __aicore__ inline void Init(
+        GM_ADDR residual, GM_ADDR update, GM_ADDR weight, GM_ADDR sumOutput,
+        GM_ADDR normOutput, uint32_t rows, float eps)
+    {
+        residualGm.SetGlobalBuffer((__gm__ bfloat16_t*)residual);
+        updateGm.SetGlobalBuffer((__gm__ bfloat16_t*)update);
+        weightGm.SetGlobalBuffer((__gm__ bfloat16_t*)weight);
+        sumOutputGm.SetGlobalBuffer((__gm__ bfloat16_t*)sumOutput);
+        normOutputGm.SetGlobalBuffer((__gm__ bfloat16_t*)normOutput);
+        this->rows = rows;
+        this->eps = eps;
+        pipe.InitBuffer(residualInputBuffer, VALUE_WIDTH * sizeof(bfloat16_t));
+        pipe.InitBuffer(updateInputBuffer, VALUE_WIDTH * sizeof(bfloat16_t));
+        pipe.InitBuffer(weightInputBuffer, VALUE_WIDTH * sizeof(bfloat16_t));
+        pipe.InitBuffer(sumBuffer, VALUE_WIDTH * sizeof(bfloat16_t));
+        pipe.InitBuffer(normBuffer, VALUE_WIDTH * sizeof(bfloat16_t));
+        pipe.InitBuffer(residualBuffer, VALUE_WIDTH * sizeof(float));
+        pipe.InitBuffer(updateBuffer, VALUE_WIDTH * sizeof(float));
+        pipe.InitBuffer(weightBuffer, VALUE_WIDTH * sizeof(float));
+        pipe.InitBuffer(sumFloatBuffer, VALUE_WIDTH * sizeof(float));
+        pipe.InitBuffer(roundedBuffer, VALUE_WIDTH * sizeof(float));
+        pipe.InitBuffer(workBuffer, (VALUE_WIDTH + 2 * HEAD_DIM) * sizeof(float));
+    }
+
+    __aicore__ inline void Process()
+    {
+        LocalTensor<bfloat16_t> residualInput = residualInputBuffer.Get<bfloat16_t>();
+        LocalTensor<bfloat16_t> updateInput = updateInputBuffer.Get<bfloat16_t>();
+        LocalTensor<bfloat16_t> weightInput = weightInputBuffer.Get<bfloat16_t>();
+        LocalTensor<bfloat16_t> sum = sumBuffer.Get<bfloat16_t>();
+        LocalTensor<bfloat16_t> norm = normBuffer.Get<bfloat16_t>();
+        LocalTensor<float> residual = residualBuffer.Get<float>();
+        LocalTensor<float> update = updateBuffer.Get<float>();
+        LocalTensor<float> weight = weightBuffer.Get<float>();
+        LocalTensor<float> sumFloat = sumFloatBuffer.Get<float>();
+        LocalTensor<float> rounded = roundedBuffer.Get<float>();
+        LocalTensor<float> work = workBuffer.Get<float>();
+        DataCopy(weightInput, weightGm, VALUE_WIDTH);
+        PipeBarrier<PIPE_ALL>();
+        Cast(weight, weightInput, RoundMode::CAST_NONE, VALUE_WIDTH);
+        PipeBarrier<PIPE_ALL>();
+        for (uint32_t row = GetBlockIdx(); row < rows; row += GetBlockNum()) {
+            DataCopy(residualInput, residualGm[(uint64_t)row * VALUE_WIDTH], VALUE_WIDTH);
+            DataCopy(updateInput, updateGm[(uint64_t)row * VALUE_WIDTH], VALUE_WIDTH);
+            PipeBarrier<PIPE_ALL>();
+            Cast(residual, residualInput, RoundMode::CAST_NONE, VALUE_WIDTH);
+            Cast(update, updateInput, RoundMode::CAST_NONE, VALUE_WIDTH);
+            PipeBarrier<PIPE_ALL>();
+            Add(sumFloat, residual, update, VALUE_WIDTH);
+            PipeBarrier<PIPE_ALL>();
+            Cast(sum, sumFloat, RoundMode::CAST_RINT, VALUE_WIDTH);
+            PipeBarrier<PIPE_ALL>();
+            DataCopy(sumOutputGm[(uint64_t)row * VALUE_WIDTH], sum, VALUE_WIDTH);
+            Cast(rounded, sum, RoundMode::CAST_NONE, VALUE_WIDTH);
+            PipeBarrier<PIPE_ALL>();
+            Mul(work, rounded, rounded, VALUE_WIDTH);
+            PipeBarrier<PIPE_ALL>();
+            ReduceSum(work[VALUE_WIDTH], work, work[VALUE_WIDTH + HEAD_DIM], VALUE_WIDTH);
+            PipeBarrier<PIPE_ALL>();
+            const float inverse = 1.0f / sqrt(work.GetValue(VALUE_WIDTH) / VALUE_WIDTH + eps);
+            Mul(sumFloat, rounded, weight, VALUE_WIDTH);
+            Muls(sumFloat, sumFloat, inverse, VALUE_WIDTH);
+            PipeBarrier<PIPE_ALL>();
+            Cast(norm, sumFloat, RoundMode::CAST_RINT, VALUE_WIDTH);
+            PipeBarrier<PIPE_ALL>();
+            DataCopy(normOutputGm[(uint64_t)row * VALUE_WIDTH], norm, VALUE_WIDTH);
+            PipeBarrier<PIPE_ALL>();
+        }
+    }
+
+private:
+    TPipe pipe;
+    TBuf<TPosition::VECCALC> residualInputBuffer, updateInputBuffer, weightInputBuffer;
+    TBuf<TPosition::VECCALC> sumBuffer, normBuffer;
+    TBuf<TPosition::VECCALC> residualBuffer, updateBuffer, weightBuffer;
+    TBuf<TPosition::VECCALC> sumFloatBuffer, roundedBuffer, workBuffer;
+    GlobalTensor<bfloat16_t> residualGm, updateGm, weightGm, sumOutputGm, normOutputGm;
+    uint32_t rows;
+    float eps;
+};
+
 extern "C" __global__ __aicore__ void haidass_decode_qkv_post_kvcache_bf16_kernel(
     GM_ADDR raw, GM_ADDR history, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm,
     GM_ADDR cos, GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1,
-    GM_ADDR m2, GM_ADDR output, GM_ADDR kCache, GM_ADDR vCache, GM_ADDR stepPos,
-    uint32_t rows, uint32_t maxLen, float eps, uint32_t firstLayer)
+    GM_ADDR m2, GM_ADDR output, GM_ADDR kCache, GM_ADDR vCache, GM_ADDR ropePos,
+    GM_ADDR stepPos, uint32_t rows, uint32_t maxLen, float eps, uint32_t firstLayer)
 {
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
     DecodeQkvPostBf16Kernel op;
     op.Init(raw, history, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2,
             output, rows, eps, firstLayer != 0);
-    op.InitKvCache(kCache, vCache, stepPos, maxLen);
+    op.InitKvCache(kCache, vCache, ropePos, stepPos, maxLen);
+    op.Process();
+}
+
+extern "C" __global__ __aicore__ void haidass_head_gate_bf16_kernel(
+    GM_ADDR attention, GM_ADDR gate, GM_ADDR output, uint32_t rows)
+{
+    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
+    HeadGateBf16Kernel op;
+    op.Init(attention, gate, output, rows);
+    op.Process();
+}
+
+extern "C" __global__ __aicore__ void haidass_residual_rms_norm_bf16_kernel(
+    GM_ADDR residual, GM_ADDR update, GM_ADDR weight, GM_ADDR sumOutput,
+    GM_ADDR normOutput, uint32_t rows, float eps)
+{
+    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
+    ResidualRmsNormBf16Kernel op;
+    op.Init(residual, update, weight, sumOutput, normOutput, rows, eps);
     op.Process();
 }
 

@@ -166,6 +166,11 @@ def verify_decode_kvcache_bf16(device):
     canon = canon.t().contiguous().bfloat16()
     qw, kw, v0, mix = qw.bfloat16(), kw.bfloat16(), v0.bfloat16(), mix.bfloat16()
     m1, m2 = m1.fill_(1), m2.fill_(1)
+    table_positions = torch.arange(32)[:, None]
+    frequency = torch.exp(-torch.arange(16) * (torch.log(torch.tensor(10000.0)) / 16))
+    angles = table_positions * frequency
+    cos_table = angles.cos().float().to(device)
+    sin_table = angles.sin().float().to(device)
     eps = 1e-6
     cases = []
     for first_layer in (True, False):
@@ -175,9 +180,12 @@ def verify_decode_kvcache_bf16(device):
             baseline_v0 = v0.clone()
             fused_v0 = v0.clone()
             step_pos = torch.tensor([position], dtype=torch.int64, device=device)
+            rope_pos = (torch.arange(batch, device=device) + position).remainder(32)
+            selected_cos = cos_table[rope_pos].view(batch, 1, 16)
+            selected_sin = sin_table[rope_pos].view(batch, 1, 16)
             combined = haidass_decode_qkv_post_bf16_ascendc(
-                raw, baseline_history, canon, qw, kw, cos, sin, baseline_v0,
-                mix, m1, m2, eps, first_layer,
+                raw, baseline_history, canon, qw, kw, selected_cos, selected_sin,
+                baseline_v0, mix, m1, m2, eps, first_layer,
             )
             q, k, v = combined.view(batch, 1, 3, 8, 64).unbind(2)
             k = k.transpose(1, 2).contiguous()
@@ -194,8 +202,8 @@ def verify_decode_kvcache_bf16(device):
             expected_k.index_copy_(2, step_pos, k)
             expected_v.index_copy_(2, step_pos, v)
             actual_q = haidass_decode_qkv_post_kvcache_bf16_ascendc(
-                raw, fused_history, canon, qw, kw, cos, sin, fused_v0,
-                mix, m1, m2, k_cache, v_cache, step_pos, eps, first_layer,
+                raw, fused_history, canon, qw, kw, cos_table, sin_table, fused_v0,
+                mix, m1, m2, rope_pos, k_cache, v_cache, step_pos, eps, first_layer,
             )
             case = {
                 "batch": batch,

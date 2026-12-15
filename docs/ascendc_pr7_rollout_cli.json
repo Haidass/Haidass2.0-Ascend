@@ -1,0 +1,47 @@
+{
+  "status": "passed",
+  "verified": true,
+  "model": "/champion",
+  "prompts_path": "/eval/v2_bench.jsonl",
+  "output": "docs/ascendc_pr7_rollout_completions.jsonl",
+  "prompt_count": 64,
+  "group_size": 8,
+  "completions": 512,
+  "generated_tokens": 12318,
+  "wall_seconds": 7.811555796070024,
+  "decode_seconds": 2.6688379159895703,
+  "generation_seconds": 3.4238195930374786,
+  "decode_tokens_per_second": 4615.491981060471,
+  "end_to_end_tokens_per_second": 3597.736289917061,
+  "wall_tokens_per_second": 1576.8945804876869,
+  "batch_size": 256,
+  "max_new_tokens": 96,
+  "temperature": 0.8,
+  "top_p": 0.95,
+  "native_bf16": true,
+  "seed": 20261216,
+  "eos_token_id": [
+    0,
+    36801
+  ],
+  "batches": [
+    {
+      "batch_index": 0,
+      "batch_size": 256,
+      "decode_steps": 96,
+      "generated": 5099,
+      "decode_tokens_per_second": 2752.7604974141395,
+      "end_to_end_tokens_per_second": 2054.6071158100967,
+      "early_stopped": false
+    },
+    {
+      "batch_index": 1,
+      "batch_size": 256,
+      "decode_steps": 79,
+      "generated": 7219,
+      "decode_tokens_per_second": 8841.228463657004,
+      "end_to_end_tokens_per_second": 7662.831865200431,
+      "early_stopped": true
+    }
+  ]
+}

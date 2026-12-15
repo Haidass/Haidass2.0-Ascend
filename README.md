@@ -30,20 +30,21 @@ All kernels below are compiled natively with `ccec`/`bisheng` (`csrc/ascendc/hai
 | **End-to-End 1-Die Training (`micro=6`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `36,239 tok/s` (`26.00 GiB`) | **`38,920 tok/s`** (**`17.98 GiB`**) | **`+7.40%` same-B · `-30.9%` HBM (`-8.02 GiB`)** | Lower HBM than eager `micro=4`, **`+22.1%` faster!** |
 | **End-to-End 1-Die Training (`micro=8`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `36,732 tok/s` (`33.76 GiB`) | **`40,200 tok/s`** (**`22.94 GiB`**) | **`+9.44%` same-B · `-32.0%` HBM (`-10.82 GiB`)** | **`+26.1%` (`1.261×`) vs baseline `micro=4`!** |
 
-### 2. End-to-End Single-Die `ACLGraph` + Native Ascend C Decode & Stochastic GRPO Rollout ([PR #6 Fused KV-Cache JSON](docs/ascendc_pr6_kvfusion_bench.json) · [PR #5b JSON](docs/ascendc_pr5b_decode_bench.json))
+### 2. End-to-End Single-Die `ACLGraph` + Native Ascend C Decode & Production GRPO Rollout ([PR #7 Decode JSON](docs/ascendc_pr7_decode_bench.json) · [PR #7 Rollout CLI JSON](docs/ascendc_pr7_rollout_cli.json))
 
-All modes match **32/32 exact greedy tokens** against official `modeling_haidass.py` (FP32 default `max_logit_diff = 7.44e-5 < 1e-3`; Native BF16 + Fused KV-Cache Scatter `max_logit_diff = 0.903`, `standalone_kv_cache_write_eliminated = true`, `kv_cache_write = 0.0 ms`). Includes drop-in `generate_batch(..., temperature=0.8, top_p=0.95)` with EOS early-stop.
+All modes match **32/32 exact greedy tokens** against official `modeling_haidass.py` (FP32 default `max_logit_diff = 7.44e-5 < 1e-3`; Native BF16 with **fused KV-cache scatter + device-resident `step_pos` RoPE + fused `head_gate` (`0.0` diff) + fused `residual_rms_norm`** `max_logit_diff = 0.949`). Drop-in production CLI `haidass_ascend/infer/rollout_cli.py` live-verified on `v2-grpo-r3-iter2` (`64×8 = 512` real completions in `2.67s` decode).
 
 | Mode & Batch Size (`cap=96`) | Greedy (`tok/s` · `ms/step`) | Stochastic GRPO (`tok/s` · `e2e`) | Speedup vs Eager Baseline (`2,074 tok/s`) |
 | :--- | :---: | :---: | :---: |
 | FP32 `B = 100` (strict `<1e-3`) | `3,858.3` · `25.92 ms` | `3,733.2` · `3,608 e2e` | `1.86×` |
 | FP32 `B = 256` (strict `<1e-3`) | `4,873.1` · `52.53 ms` | `4,729.9` · `4,596 e2e` | `2.35×` |
-| **Native BF16 + Fused KV `B = 16`** | **`4,184.8`** · **`3.82 ms`** | **`3,665.9`** · `3,300 e2e` | **`2.02×`** (at 6.25× smaller batch!) |
-| **Native BF16 + Fused KV `B = 100`** | **`14,994.3`** · **`6.67 ms`** | **`12,912.2`** · `11,910 e2e` | **`7.23×`** |
-| **Native BF16 + Fused KV `B = 256`** | **`28,081.6`** · **`9.12 ms`** | **`23,321.9`** · `21,568 e2e` | **`13.54×`** |
-| **Native BF16 + Fused KV `B = 512`** | **`39,542.3`** · **`12.95 ms`** | **`31,785.3`** · `29,309 e2e` | **`19.06×`** |
+| **Native BF16 PR #7 `B = 16`** | **`5,238.2`** · **`3.05 ms`** | **`4,460.0`** · `3,965 e2e` | **`2.53×`** (at 6.25× smaller batch!) |
+| **Native BF16 PR #7 `B = 100`** | **`17,404.9`** · **`5.75 ms`** | **`14,607.1`** · `13,227 e2e` | **`8.39×`** |
+| **Native BF16 PR #7 `B = 256`** | **`31,347.9`** · **`8.17 ms`** | **`25,537.1`** · `23,377 e2e` | **`15.11×`** |
+| **Native BF16 PR #7 `B = 512`** | **`41,547.9`** · **`12.32 ms`** | **`32,989.5`** · `30,189 e2e` | **`20.03×`** |
+| **Native BF16 PR #7 `B = 1024`** | **`49,607.2`** · **`20.64 ms`** | **`38,196.6`** · `33,423 e2e` | **`23.91×`** |
 
-> **PR #6 Breakthrough**: Fusing device-resident `step_pos` KV-cache scatter directly inside `haidass_decode_qkv_post_bf16_ascendc` eliminated `100%` of standalone PyTorch KV-cache write launches (`13.21 ms → 0.00 ms`), jumping single-die throughput from `14,589 → 39,542 tok/s` (`2.71×` over PR #5b, **`19.06×` over baseline**) while maintaining exact 32/32 greedy parity and `31,785 tok/s/die` stochastic GRPO rollout speed!
+> **PR #6 + PR #7 Breakthrough**: Fusing device-resident `step_pos` RoPE + static KV-cache scatter (`13.21 ms → 0.00 ms`) + `head_gate` (`0.0` diff) + `residual_rms_norm` into native Ascend C inside `ACLGraph` pushed single-die decode to **`49,607 tok/s` (`23.91×` over baseline)** and stochastic GRPO rollout to **`38,197 tok/s/die`** (`>220K tok/s` across 6 dies!).
 
 ## Reference Baselines (Atlas 800T A3 · Ascend 910)
 

@@ -9,8 +9,10 @@ from ..kernels.ngram import ngram_last
 from ..kernels.ascendc import (
     haidass_decode_qkv_post_ascendc,
     haidass_decode_qkv_post_kvcache_bf16_ascendc,
+    haidass_head_gate_bf16_ascendc,
     haidass_ngram_lookup_ascendc,
     haidass_packed_qkv_post_fwd_ascendc,
+    haidass_residual_rms_norm_bf16_ascendc,
 )
 
 torch_npu = None
@@ -180,6 +182,8 @@ class Engine:
         frequency = torch.arange(max_seq_len)[:, None] * model.model.rope_inv_freq("cpu")
         self.cs_cpu = torch.stack([frequency.cos(), frequency.sin()])
         self.cs = self.cs_cpu.to(device)
+        self.cos_table = self.cs[0].contiguous()
+        self.sin_table = self.cs[1].contiguous()
         self.cs_cpu_native = self.cs_cpu.to(self.activation_dtype)
         self.layer0_value_mix = torch.tensor(
             [1.0, 0.0], dtype=self.activation_dtype, device=device
@@ -430,7 +434,7 @@ class Engine:
         positions = torch.where(boundary, 0, state.last_pos + 1)
         state.last_pos.copy_(positions)
         segment_cache.index_copy_(1, state.write_index, state.current_seg)
-        cs = self.cs[:, positions].unsqueeze(-2)
+        cs = None if self.native_bf16 else self.cs[:, positions].unsqueeze(-2)
         m1 = (positions >= 1).float().unsqueeze(-1)
         m2 = (positions >= 2).float().unsqueeze(-1)
         absolute = torch.arange(bucket, device=self.device)[None, :]
@@ -439,7 +443,15 @@ class Engine:
         m = self.m
         h = self._activation(m.embed_tokens(x))
         self._profile_mark("prelude")
+        pending = None
         for i, block in enumerate(m.layers):
+            attention = block.self_attn
+            if self.native_bf16 and i == 2 and pending is not None:
+                h, z = haidass_residual_rms_norm_bf16_ascendc(
+                    h, pending, block.input_layernorm.weight,
+                    block.input_layernorm.eps,
+                )
+                pending = None
             if i == 2:
                 if use_native_ngram:
                     gram_value = self._linear(gram, m.ngram.proj).unsqueeze(1)
@@ -448,15 +460,21 @@ class Engine:
                         F.embedding(gram, m.ngram.table), m.ngram.proj
                     )
                 h = h + self._activation(gram_value)
-            attention = block.self_attn
-            z = self._rms(h, block.input_layernorm)
+            if self.native_bf16 and pending is not None:
+                h, z = haidass_residual_rms_norm_bf16_ascendc(
+                    h, pending, block.input_layernorm.weight,
+                    block.input_layernorm.eps,
+                )
+                pending = None
+            else:
+                z = self._rms(h, block.input_layernorm)
             raw = self._activation(self._linear(z, attention.qkv_proj.weight))
             self._profile_mark("qkv_proj", i)
             if self.native_bf16:
                 q = haidass_decode_qkv_post_kvcache_bf16_ascendc(
                     raw, state.raw[i], self.qkv_canon[i], self.qkv_norm_weights[i][0],
-                    self.qkv_norm_weights[i][1], cs[0], cs[1], state.v0,
-                    attention.value_mix if i else self.layer0_value_mix, m1, m2,
+                    self.qkv_norm_weights[i][1], self.cos_table, self.sin_table, state.v0,
+                    attention.value_mix if i else self.layer0_value_mix, m1, m2, positions,
                     keys[i], values[i], state.write_index, attention.q_norm.eps, i == 0,
                 )
             elif self.qkv_backend == "ascendc":
@@ -528,27 +546,43 @@ class Engine:
                 ).softmax(-1)
                 output = (probability @ values[i]).transpose(1, 2)
             self._profile_mark("decode_attention", i)
-            gate = self._activation(
-                self._linear(z, attention.w_gate.weight)
-            ).sigmoid().unsqueeze(-1)
-            projected = self._linear(
-                (self._activation(output) * gate).reshape(batch, 1, 512),
-                attention.o_proj.weight,
-            )
-            h = h + self._activation(projected)
+            gate_logits = self._activation(self._linear(z, attention.w_gate.weight))
+            if self.native_bf16:
+                gated_attention = haidass_head_gate_bf16_ascendc(output, gate_logits)
+                projected = self._linear(
+                    gated_attention.reshape(batch, 1, 512), attention.o_proj.weight
+                )
+                h, z = haidass_residual_rms_norm_bf16_ascendc(
+                    h, projected, block.post_attention_layernorm.weight,
+                    block.post_attention_layernorm.eps,
+                )
+            else:
+                gate = gate_logits.sigmoid().unsqueeze(-1)
+                projected = self._linear(
+                    (self._activation(output) * gate).reshape(batch, 1, 512),
+                    attention.o_proj.weight,
+                )
+                h = h + self._activation(projected)
+                z = self._rms(h, block.post_attention_layernorm)
             self._profile_mark("o_proj_head_gate", i)
-            gated = self._linear(
-                self._rms(h, block.post_attention_layernorm), block.mlp.gate_up_proj.weight
-            )
+            gated = self._linear(z, block.mlp.gate_up_proj.weight)
             down = self._linear(
                 torch_npu.npu_swiglu(gated, dim=-1), block.mlp.down_proj.weight
             )
-            h = h + self._activation(down)
+            if self.native_bf16:
+                pending = down
+            else:
+                h = h + self._activation(down)
             self._profile_mark("mlp", i)
+        if self.native_bf16:
+            h, z = haidass_residual_rms_norm_bf16_ascendc(
+                h, pending, m.norm.weight, m.norm.eps
+            )
+            z = z[:, -1]
+        else:
+            z = self._rms(h[:, -1].contiguous(), m.norm)
         state.write_index.add_(1)
-        logits = self._linear(
-            self._rms(h[:, -1].contiguous(), m.norm), m.embed_tokens.weight
-        ).float()
+        logits = self._linear(z, m.embed_tokens.weight).float()
         self._profile_mark("lm_head")
         return logits
 

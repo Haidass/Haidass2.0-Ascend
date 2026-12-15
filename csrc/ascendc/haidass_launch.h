@@ -21,8 +21,15 @@ void LaunchDecodeQkvPostBf16(
 void LaunchDecodeQkvPostKvCacheBf16(
     void* raw, void* history, void* canon, void* qNorm, void* kNorm,
     void* cos, void* sin, void* v0, void* valueMix, void* m1, void* m2,
-    void* output, void* kCache, void* vCache, void* stepPos, uint32_t rows,
-    uint32_t maxLen, float eps, uint32_t firstLayer, aclrtStream stream);
+    void* output, void* kCache, void* vCache, void* ropePos, void* stepPos,
+    uint32_t rows, uint32_t maxLen, float eps, uint32_t firstLayer, aclrtStream stream);
+
+void LaunchHeadGateBf16(
+    void* attention, void* gate, void* output, uint32_t rows, aclrtStream stream);
+
+void LaunchResidualRmsNormBf16(
+    void* residual, void* update, void* weight, void* sumOutput, void* normOutput,
+    uint32_t rows, float eps, aclrtStream stream);
 
 void LaunchPackedQkvPostFwd(
     void* raw, void* canon, void* qNorm, void* kNorm, void* cos, void* sin,

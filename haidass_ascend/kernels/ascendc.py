@@ -63,18 +63,33 @@ def haidass_decode_qkv_post_bf16_ascendc(
 
 
 def haidass_decode_qkv_post_kvcache_bf16_ascendc(
-    raw, history, canon, q_norm, k_norm, cos, sin, v0, value_mix,
-    m1, m2, k_cache, v_cache, step_pos, eps, first_layer,
+    raw, history, canon, q_norm, k_norm, cos_table, sin_table, v0, value_mix,
+    m1, m2, rope_pos, k_cache, v_cache, step_pos, eps, first_layer,
 ):
     if not all(tensor.is_contiguous() for tensor in (history, v0, k_cache, v_cache)):
         raise ValueError("history, v0, and K/V caches must be contiguous")
+    if rope_pos.dtype != torch.int64 or rope_pos.numel() != raw.shape[0] or rope_pos.device != raw.device:
+        raise ValueError("rope_pos must contain one int64 position per row on the same NPU")
     if step_pos.dtype != torch.int64 or step_pos.numel() != 1 or step_pos.device != raw.device:
         raise ValueError("step_pos must be a one-element int64 tensor on the same NPU")
     return _extension().haidass_decode_qkv_post_kvcache_bf16_ascendc(
         _dense(raw).view(-1, 1536), history, _dense(canon), _qk_weight(q_norm),
-        _qk_weight(k_norm), _dense(cos).view(-1, 16), _dense(sin).view(-1, 16),
+        _qk_weight(k_norm), _dense(cos_table), _dense(sin_table),
         v0, _dense(value_mix), _dense(m1).view(-1), _dense(m2).view(-1),
-        k_cache, v_cache, step_pos, float(eps), bool(first_layer),
+        _dense(rope_pos).view(-1), k_cache, v_cache, step_pos,
+        float(eps), bool(first_layer),
+    )
+
+
+def haidass_head_gate_bf16_ascendc(attention, gate_logits):
+    return _extension().haidass_head_gate_bf16_ascendc(
+        _dense(attention), _dense(gate_logits)
+    )
+
+
+def haidass_residual_rms_norm_bf16_ascendc(residual, update, weight, eps):
+    return _extension().haidass_residual_rms_norm_bf16_ascendc(
+        _dense(residual), _dense(update), _dense(weight), float(eps)
     )
 
 
@@ -151,6 +166,8 @@ __all__ = [
     "haidass_decode_qkv_post_ascendc",
     "haidass_decode_qkv_post_bf16_ascendc",
     "haidass_decode_qkv_post_kvcache_bf16_ascendc",
+    "haidass_head_gate_bf16_ascendc",
+    "haidass_residual_rms_norm_bf16_ascendc",
     "haidass_packed_qkv_post_fwd_ascendc",
     "haidass_packed_qkv_post_bwd_ascendc",
     "haidass_ngram_lookup_ascendc",
