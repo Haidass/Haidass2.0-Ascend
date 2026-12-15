@@ -116,7 +116,7 @@ std::vector<at::Tensor> PackedQkvPostBwd(
     const uint32_t batch = raw.size(0);
     const uint32_t tokens = raw.size(1);
     const uint32_t rows = batch * tokens;
-    const uint32_t blocks = rows < 32 ? rows : 32;
+    const uint32_t blocks = HaidassBlockCount(rows);
     at::Tensor dRaw = at::empty_like(raw);
     at::Tensor dCanon = at::empty_like(canon);
     at::Tensor dQNorm = at::empty_like(qNorm);
@@ -136,10 +136,11 @@ std::vector<at::Tensor> PackedQkvPostBwd(
     return {dRaw, dCanon, dQNorm, dKNorm, dValueMix, dV0};
 }
 
-at::Tensor NgramLookup(
-    at::Tensor tail, at::Tensor bounds, at::Tensor token, at::Tensor boundary,
-    at::Tensor bigramKeys, at::Tensor bigramRows, at::Tensor trigramKeys,
-    at::Tensor trigramRows, at::Tensor table, int64_t vocab)
+void CheckNgramArguments(
+    const at::Tensor& tail, const at::Tensor& bounds, const at::Tensor& token,
+    const at::Tensor& boundary, const at::Tensor& bigramKeys,
+    const at::Tensor& bigramRows, const at::Tensor& trigramKeys,
+    const at::Tensor& trigramRows, const at::Tensor& table)
 {
     CheckInt64(tail, "tail");
     CheckBool(bounds, "bounds");
@@ -156,6 +157,16 @@ at::Tensor NgramLookup(
     TORCH_CHECK(boundary.numel() == batch, "boundary must contain B values");
     TORCH_CHECK(table.dim() == 2 && table.size(1) == 64,
                 "table must be [rows, 64]");
+}
+
+at::Tensor NgramLookup(
+    at::Tensor tail, at::Tensor bounds, at::Tensor token, at::Tensor boundary,
+    at::Tensor bigramKeys, at::Tensor bigramRows, at::Tensor trigramKeys,
+    at::Tensor trigramRows, at::Tensor table, int64_t vocab)
+{
+    CheckNgramArguments(tail, bounds, token, boundary, bigramKeys, bigramRows,
+                        trigramKeys, trigramRows, table);
+    const uint32_t batch = token.numel();
     at::Tensor output = at::empty({batch, 64}, table.options());
     LaunchNgramLookup(
         tail.data_ptr(), bounds.data_ptr(), token.data_ptr(), boundary.data_ptr(),
@@ -166,6 +177,25 @@ at::Tensor NgramLookup(
     return output;
 }
 
+std::vector<at::Tensor> NgramLookupTrain(
+    at::Tensor tail, at::Tensor bounds, at::Tensor token, at::Tensor boundary,
+    at::Tensor bigramKeys, at::Tensor bigramRows, at::Tensor trigramKeys,
+    at::Tensor trigramRows, at::Tensor table, int64_t vocab)
+{
+    CheckNgramArguments(tail, bounds, token, boundary, bigramKeys, bigramRows,
+                        trigramKeys, trigramRows, table);
+    const uint32_t batch = token.numel();
+    at::Tensor output = at::empty({batch, 64}, table.options());
+    at::Tensor selectedRows = at::empty({batch}, token.options());
+    LaunchNgramLookupTrain(
+        tail.data_ptr(), bounds.data_ptr(), token.data_ptr(), boundary.data_ptr(),
+        bigramKeys.data_ptr(), bigramRows.data_ptr(), trigramKeys.data_ptr(),
+        trigramRows.data_ptr(), table.data_ptr(), output.data_ptr(),
+        selectedRows.data_ptr(), batch, bigramKeys.numel(), trigramKeys.numel(),
+        vocab, c10_npu::getCurrentNPUStream(table.device().index()).stream());
+    return {output, selectedRows};
+}
+
 }  // namespace
 
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, module)
@@ -174,4 +204,5 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, module)
     module.def("haidass_packed_qkv_post_fwd_ascendc", &PackedQkvPostFwd);
     module.def("haidass_packed_qkv_post_bwd_ascendc", &PackedQkvPostBwd);
     module.def("haidass_ngram_lookup_ascendc", &NgramLookup);
+    module.def("haidass_ngram_lookup_train_ascendc", &NgramLookupTrain);
 }

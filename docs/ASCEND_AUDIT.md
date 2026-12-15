@@ -1,4 +1,4 @@
-# Haidass 2.0 Ascend C PR #1–#3 audit
+# Haidass 2.0 Ascend C PR #1–#4 audit
 
 ## Roofline and launch wall
 
@@ -47,7 +47,7 @@ ACLGraph decode, 96 generated tokens per prompt and 95 graph replays:
 | 100 | 25.560 | 3,912.363 | 1.886× |
 | 256 | 52.224 | 4,902.005 | 2.363× |
 
-End-to-end FP32 parity passed 32/32 greedy tokens with `max_logit_diff = 8.106e-5`. A separate decode-only BF16-linear trial also matched 32/32 tokens, but its `max_logit_diff = 0.315476` exceeded the 0.001 gate, so that trial was reverted and is not part of the verified artifact.
+End-to-end FP32 parity passed 32/32 greedy tokens with `max_logit_diff = 8.106e-5`. A separate PR #1 decode-only BF16-linear trial also matched 32/32 tokens, but its `max_logit_diff = 0.315476` exceeded the 0.001 gate, so that trial was reverted. PR #4 reintroduces BF16 linear as an opt-in mode; its verified results appear below.
 
 Packed training forward plus backward, B=4, T=2048, 31 layers:
 
@@ -57,3 +57,84 @@ Packed training forward plus backward, B=4, T=2048, 31 layers:
 | PyTorch eager | 138.165 ms | 4.457 ms | 1.000× |
 
 Both layer modes passed forward, V0-state, and all six gradient checks. Maximum output difference was 9.537e-7, maximum gradient difference was 2.289e-5, and aggregate gradient cosine was 1.0 in both modes. This beats eager on the complete packed forward/backward stack; it does not reach the 3.0 ms/layer stretch target, and the 6,000 tok/s B=100 decode stretch target was not reached.
+
+## PR #4 Track A: end-to-end training
+
+The final CANN build uses `exp(-0.5 * ln(mean + eps))` for packed Q/K normalization. Its shared object is 962,208 bytes with SHA-256 `ce5c14331c02e0a630939a18d9a9f13704101aff06466accfab698122502ed5e`. All PR #4 checks ran in `tile-acc-910:cann9.2.0-beta.2` on physical Die 0 with `ASCEND_RT_VISIBLE_DEVICES` unset.
+
+Real `base` + `en_sft0` parity used B=4, T=2048, 6,668 target tokens, BF16 linear projections, and the FP32 Ascend C bridge. Eager loss was **1.4242439270019531**, Ascend C loss was **1.4244636297225952**, and absolute loss difference was **0.00021970272064208984** (`< 1e-3`). Global gradient cosine was **0.9998741745948792** (`>= 0.9998`) and global maximum absolute gradient difference was **0.001564687117934227**, with all **343 gradient tensors finite across all 31 layers**. The independent FP32 kernel forward/backward test passed both layer modes with gradient cosine **1.0000001192092896** and maximum gradient difference **0.000001430511474609375**.
+
+The steady-state benchmark used 2 warmup steps followed by 10 measured optimizer steps on one die:
+
+| Implementation | Steps | Tokens | Assistant tokens | Seconds | tok/s | Assistant tok/s | ms/step | Peak allocated GiB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| PyTorch eager | 10 | 81,846 | 67,409 | 2.567611047 | 31,876.323362 | 26,253.586999 | 256.761105 | 18.488290 |
+| Ascend C | 10 | 81,846 | 67,409 | 2.460416218 | 33,265.103441 | 27,397.397036 | 246.041622 | 13.166196 |
+
+Ascend C throughput was **1.043567762×** eager and peak allocated memory decreased by **5.322093487 GiB (28.7862941%)**. Eager finished with loss **1.5249474048614502** and gradient norm **1.9681862592697144**; Ascend C finished with loss **1.5255659818649292** and gradient norm **1.9699424505233765**. Full parity diagnostics, artifact hashes, and raw timings are in `docs/ascendc_pr4_train_e2e.json` (`status: passed`, `verified: true`).
+
+Inside the CANN 9.2 container, with `/job/src`, `/job`, and `/workspace` on `PYTHONPATH`, reproduce the raw Track A measurements with:
+
+```bash
+mkdir -p /tmp/haidass-pr4-train
+python -m haidass_ascend.train.train_ddp parity --use-ascendc \
+  --checkpoint /job/base --data-root /track_a/data/en_sft0 \
+  --report /tmp/haidass-pr4-train/parity.json
+
+export MASTER_ADDR=127.0.0.1 MASTER_PORT=29847
+export RANK=0 WORLD_SIZE=1 LOCAL_RANK=0
+JOB=pr4-eager python -m haidass_ascend.train.train_ddp bench \
+  --micro 4 --benchmark-steps 12 --warmup-steps 2 \
+  --checkpoint /job/base --data-root /track_a/data/en_sft0 \
+  --run-root /tmp/haidass-pr4-runs --bench-report /tmp/haidass-pr4-train/eager.json
+JOB=pr4-native python -m haidass_ascend.train.train_ddp bench --use-ascendc \
+  --micro 4 --benchmark-steps 12 --warmup-steps 2 \
+  --checkpoint /job/base --data-root /track_a/data/en_sft0 \
+  --run-root /tmp/haidass-pr4-runs --bench-report /tmp/haidass-pr4-train/ascendc.json
+```
+
+`--benchmark-steps` counts total steps including warmup; `12` therefore produces 2 warmups and 10 measured steps. Training `train` mode continues to require a passing parity report and uses `--use-ascendc` to select the native bridge.
+
+## PR #4 Track B: GRPO rollout usage
+
+Run the complete FP32 + opt-in BF16-linear verification and benchmark on Die 0 with:
+
+```bash
+python -m haidass_ascend.infer.ascendc_engine --bf16-linear \
+  --device npu:0 --checkpoint /job/base --batches 100 256 \
+  --cap 96 --warmups 1 --report docs/ascendc_pr4_bench.json
+```
+
+Without `--bf16-linear`, the command runs only the default FP32 path and enforces both 32/32 exact greedy tokens and `max_logit_diff < 1e-3`. With the flag, it additionally runs BF16 linear projections through the FP32 Ascend C bridge and requires 32/32 exact greedy tokens. Both modes benchmark greedy decoding and seeded stochastic rollout at B=100 and B=256, and explicitly verify that EOS stops all further decode steps.
+
+FP32 matched **32/32** greedy tokens with `max_logit_diff = 0.0000743865966796875` in **1.080586465075612 s**. BF16 linear also matched **32/32** in **0.7242034010123461 s**; its `max_logit_diff = 0.5223309993743896` exceeds the FP32 tolerance and is recorded under the BF16 greedy-token gate (`strict_fp32_passed: false`). The explicit EOS check stopped after **1 decode step** with all **4** probe tokens generated in both modes. Every stochastic run produced a distinct sequence for every prompt (100/100 and 256/256).
+
+| Linear mode | Batch | Greedy tok/s | Greedy ms/step | Stochastic tok/s | Stochastic ms/step | Stochastic end-to-end tok/s |
+|---|---:|---:|---:|---:|---:|---:|
+| FP32 | 100 | 3,887.456958 | 25.723757 | 3,730.782592 | 26.804028 | 3,620.365790 |
+| FP32 | 256 | 4,899.956456 | 52.245362 | 4,737.619882 | 54.035572 | 4,599.683068 |
+| BF16 | 100 | 3,656.736423 | 27.346789 | 3,521.023116 | 28.400836 | 3,417.129535 |
+| BF16 | 256 | 4,772.865168 | 53.636546 | 4,616.643114 | 55.451546 | 4,499.525038 |
+
+These runs used `temperature=0.8`, `top_p=0.95`, seed `20261216`, and up to 96 new tokens. Each measured run completed 96 decode steps with 95 graph replays and no new graph captures after warmup; B=100 generated 9,600 tokens and B=256 generated 24,576. Full logits errors, prefill and total timings, replay counts, early-stop checks, and raw measurements are in `docs/ascendc_pr4_bench.json` (`status: passed`, `verified: true`).
+
+For direct GRPO integration, pass a list of token-ID sequences (or an already left-padded `[B,T]` tensor) to the batched API:
+
+```python
+from haidass_ascend.infer.ascendc_engine import Engine
+
+engine = Engine("/job/base", device="npu:0", bf16_linear=True)
+rollout = engine.generate_batch(
+    prompt_ids,
+    max_new_tokens=96,
+    temperature=0.8,
+    top_p=0.95,
+    eos_token_id=(0, 36801),
+    seed=20261216,
+)
+sequences = rollout["sequences"]
+logprobs = rollout["behavior_logprobs"]
+speed = rollout["speed"]
+```
+
+The API masks finished rows with PAD, breaks the decode loop as soon as every row reaches EOS, and returns generated sequences, behavior log-probabilities, decoded results, and timing. `tokens_per_second` counts tokens through EOS over decode time; `end_to_end_tokens_per_second` also includes prefill. EOS synchronization happens on every decode step.

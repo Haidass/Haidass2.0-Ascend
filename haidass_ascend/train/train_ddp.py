@@ -1,12 +1,14 @@
 """Haidass DDP. All packed documents have their own N-grams, convolution, RoPE and causal attention."""
-import argparse, math, json, os, time, datetime, random
+import argparse, math, json, os, time, datetime, random, hashlib
 from pathlib import Path
 import numpy as np
 import torch, torch_npu
 import torch.distributed as dist
 import torch.nn.functional as F
 from safetensors.torch import save_file
-from core import build, Fast, ids_for, cpu_batch, prepare, to_device
+from core import build, Fast, ids_for, cpu_batch, prepare, to_device, BASE
+from haidass_ascend.kernels.packed_qkv_autograd import packed_qkv_post
+from haidass_ascend.kernels.ascendc import haidass_ngram_lookup_train_ascendc
 
 def dump(p,o):
     tmp=p.with_suffix('.tmp')
@@ -14,10 +16,12 @@ def dump(p,o):
     tmp.replace(p)
 
 class Packed(torch.nn.Module):
-    def __init__(self,model,device):
+    def __init__(self,model,device,use_ascendc=False):
         super().__init__()
         self.model=model
         self.device=device
+        self.use_ascendc=use_ascendc
+        self.layer0_value_mix=torch.tensor([1.,0.],device=device)
         ng=model.model.ngram
         object.__setattr__(self,'rows',type(ng)(model.config))
         # Keep CPU lookup buffers off the HCCL path. Freeze the exact English table.
@@ -33,14 +37,23 @@ class Packed(torch.nn.Module):
         pos=torch.arange(x.size(1))[None,:].expand_as(x)
         pos=pos-torch.where(b,pos,0).cummax(1).values
         ends=tuple(b.flatten().nonzero().flatten().tolist()[1:]+[x.numel()])
-        bi,tri=self.rows.rows(x,b)
-        gram=torch.where(tri!=0,tri,bi)
+        if self.use_ascendc:
+            previous=F.pad(x[:,:-1],(1,0))
+            previous2=F.pad(x[:,:-2],(2,0))
+            previous_boundary=F.pad(b[:,:-1],(1,0),value=False)
+            previous2_boundary=F.pad(b[:,:-2],(2,0),value=False)
+            gram=(torch.stack((previous2,previous),-1),
+                  torch.stack((previous2_boundary,previous_boundary),-1),b)
+        else:
+            bi,tri=self.rows.rows(x,b)
+            gram=torch.where(tri!=0,tri,bi)
         shifted=F.pad(y[:,1:],(0,1),value=-100)
         take=(shifted.flatten()!=-100).nonzero().flatten()
         target=shifted.flatten().index_select(0,take)
         pad=(-len(take))%128 if len(take) else 128
         def dev(t):return t.contiguous().to(self.device,non_blocking=True)
-        return (dev(x),dev(gram),dev(F.pad(take,(0,pad))),dev(F.pad(target,(0,pad),value=-100)),
+        gram=tuple(dev(t) for t in gram) if self.use_ascendc else dev(gram)
+        return (dev(x),gram,dev(F.pad(take,(0,pad))),dev(F.pad(target,(0,pad),value=-100)),
                 dev(self.cs[:,pos].unsqueeze(-2)),dev((pos>=1).float().unsqueeze(-1)),
                 dev((pos>=2).float().unsqueeze(-1)),ends)
     def forward(self,batch):
@@ -57,18 +70,30 @@ class Packed(torch.nn.Module):
         for i,blk in enumerate(m.layers):
             if i==2:
                 ng=m.ngram
-                h=h+F.linear(F.embedding(gram,ng.table),ng.proj).float()
+                if self.use_ascendc:
+                    tail,bounds,boundary=gram
+                    embedded=haidass_ngram_lookup_train_ascendc(ng,tail,bounds,x,boundary).view(B,T,64)
+                else:
+                    embedded=F.embedding(gram,ng.table)
+                h=h+F.linear(embedded,ng.proj).float()
             a=blk.self_attn
             z=rms(h,blk.input_layernorm)
-            raw=a.qkv_proj(z).float()
-            w=a.canon
-            pad=F.pad(raw,(0,0,2,0))
-            qkv=raw+raw*w[:,0]+(pad[:,1:-1]*m1)*w[:,1]+(pad[:,:-2]*m2)*w[:,2]
-            q,k,v=qkv.view(B,T,3,8,64).unbind(2)
-            q=rope(rms(q.contiguous(),a.q_norm))
-            k=rope(rms(k.contiguous(),a.k_norm))
-            if i==0:v0=v
-            else:v=a.value_mix[0]*v+a.value_mix[1]*v0
+            raw=a.qkv_proj(z)
+            if self.use_ascendc:
+                qkv,v0=packed_qkv_post(raw,a.canon,a.q_norm.weight,a.k_norm.weight,
+                    cos,sin,None if i==0 else v0,a.value_mix if i else self.layer0_value_mix,
+                    m1,m2,a.q_norm.eps,i==0)
+                q,k,v=qkv.view(B,T,3,8,64).unbind(2)
+            else:
+                raw=raw.float()
+                w=a.canon
+                pad=F.pad(raw,(0,0,2,0))
+                qkv=raw+raw*w[:,0]+(pad[:,1:-1]*m1)*w[:,1]+(pad[:,:-2]*m2)*w[:,2]
+                q,k,v=qkv.view(B,T,3,8,64).unbind(2)
+                q=rope(rms(q.contiguous(),a.q_norm))
+                k=rope(rms(k.contiguous(),a.k_norm))
+                if i==0:v0=v
+                else:v=a.value_mix[0]*v+a.value_mix[1]*v0
             q,k,v=(u.bfloat16().contiguous().view(-1,8,64) for u in (q,k,v))
             o=torch_npu.npu_fusion_attention(q,k,v,8,'TND',atten_mask=self.mask,scale=.125,
                  keep_prob=1.,sparse_mode=2,actual_seq_qlen=ends,actual_seq_kvlen=ends)[0]
@@ -118,6 +143,69 @@ def parity(model,path,dev):
     print(out,flush=True);dump(Path('docs/parity.json'),out)
     assert out['passed'],out
 
+
+def ascendc_parity(model,path,dev,args):
+    root=Path(args.data_root)
+    info=json.loads((root/'manifest.json').read_text())
+    with np.load(root/info['shards'][0]['file']) as z:
+        x=torch.from_numpy(z['input_ids'][:args.micro].astype(np.int64))
+        y=torch.from_numpy(z['labels'][:args.micro].astype(np.int64))
+        b=torch.from_numpy(z['boundary'][:args.micro])
+    assert x.shape==(4,2048) and (b.sum(1)>1).all()
+    path.use_ascendc=False
+    eager_batch=path.batch(x,y,b)
+    path.use_ascendc=True
+    native_batch=path.batch(x,y,b)
+    weight=int((y[:,1:]!=-100).sum())
+    started=time.perf_counter()
+    path.use_ascendc=False
+    with torch.autocast('npu',dtype=torch.bfloat16):
+        eager_loss=path(eager_batch)/weight
+    eager_loss.backward()
+    expected={name:p.grad.detach().clone() for name,p in model.named_parameters() if p.requires_grad}
+    model.zero_grad(set_to_none=True)
+    path.use_ascendc=True
+    with torch.autocast('npu',dtype=torch.bfloat16):
+        native_loss=path(native_batch)/weight
+    native_loss.backward()
+    actual={name:p.grad.detach().clone() for name,p in model.named_parameters() if p.requires_grad}
+    torch.npu.synchronize()
+    def metrics(a,e):
+        dot=(a*e).sum()
+        an=a.square().sum();en=e.square().sum()
+        denominator=(an*en).sqrt()
+        cosine=float(torch.equal(a,e)) if denominator.item()==0 else (dot/denominator).item()
+        ascendc_finite=a.isfinite().all().item();eager_finite=e.isfinite().all().item()
+        return dict(cosine=cosine,max_abs_diff=(a-e).abs().max().item(),
+                    ascendc_finite=ascendc_finite,eager_finite=eager_finite,
+                    passed=ascendc_finite and eager_finite)
+    modules={name:metrics(actual[name],expected[name]) for name in expected}
+    dot=sum(((actual[name]*expected[name]).sum() for name in expected),
+            torch.tensor(0.,device=dev))
+    an=sum((actual[name].square().sum() for name in expected),torch.tensor(0.,device=dev))
+    en=sum((expected[name].square().sum() for name in expected),torch.tensor(0.,device=dev))
+    global_cosine=(dot/(an*en).sqrt()).item()
+    loss_diff=abs(native_loss.item()-eager_loss.item())
+    checkpoint=Path(args.checkpoint) if args.checkpoint else BASE/'model.safetensors'
+    if checkpoint.is_dir():checkpoint=checkpoint/'model.safetensors'
+    finite_grads=all(v['passed'] for v in modules.values())
+    passed=loss_diff<1e-3 and global_cosine>=.9998 and finite_grads
+    report=dict(status='passed' if passed else 'failed',verified=passed,device=dev,
+        checkpoint=str(checkpoint),checkpoint_sha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
+        data_root=str(root),data_manifest_sha256=hashlib.sha256((root/'manifest.json').read_bytes()).hexdigest(),
+        batch=args.micro,tokens=x.size(1),documents_per_sequence=b.sum(1).tolist(),target_tokens=weight,
+        dtype='BF16 projections with FP32 Ascend C bridge',eager_loss=eager_loss.item(),
+        ascendc_loss=native_loss.item(),loss_abs_diff=loss_diff,loss_tolerance=1e-3,
+        global_grad_cosine=global_cosine,global_grad_tolerance=.9998,
+        global_grad_max_abs_diff=max(v['max_abs_diff'] for v in modules.values()),
+        finite_grads=finite_grads,gradient_tensors=len(modules),layers=len(model.model.layers),
+        per_module=modules,seconds=time.perf_counter()-started,passed=passed)
+    print('TRAIN_PARITY',json.dumps({k:v for k,v in report.items() if k!='per_module'}),flush=True)
+    dump(Path(args.report),report)
+    assert passed,dict(loss_diff=loss_diff,global_cosine=global_cosine,
+        failed_modules=[k for k,v in modules.items() if not v['passed']])
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('mode',choices=['parity','bench','train'])
@@ -126,21 +214,32 @@ def main():
     parser.add_argument('--lr',type=float,default=2e-5)
     parser.add_argument('--save',type=int,default=250)
     parser.add_argument('--ngram-lr-scale',type=float,choices=[0.,.1],default=0.)
+    parser.add_argument('--use-ascendc',action='store_true')
+    parser.add_argument('--checkpoint')
+    parser.add_argument('--data-root',default='data/en_sft0')
+    parser.add_argument('--run-root',default='runs')
+    parser.add_argument('--report',default='docs/ascendc_pr4_train_e2e.json')
+    parser.add_argument('--bench-report')
+    parser.add_argument('--benchmark-steps',type=int,default=0)
+    parser.add_argument('--warmup-steps',type=int,default=8)
     args=parser.parse_args()
     rank=int(os.getenv('LOCAL_RANK','0'));world=int(os.getenv('WORLD_SIZE','1'))
     torch.set_num_threads(3)
     dev='npu:'+str(rank)
     torch.npu.set_device(dev)
-    model=build()
-    path=Packed(model,dev)
+    checkpoint=args.checkpoint
+    if checkpoint and Path(checkpoint).is_dir():checkpoint=str(Path(checkpoint)/'model.safetensors')
+    model=build(ckpt=checkpoint)
+    path=Packed(model,dev,args.use_ascendc)
     if args.ngram_lr_scale:
         assert args.mode=='train' and os.environ['JOB']=='v2-sft0-lr8e5-ngunfreeze'
         model.model.ngram.table.requires_grad_(True)
-    if args.mode=='parity':return parity(model,path,dev)
+    if args.mode=='parity':
+        return ascendc_parity(model,path,dev,args) if args.use_ascendc else parity(model,path,dev)
     train(args,rank,world,model,path,dev)
 
-def corpus():
-    root=Path('data/en_sft0')
+def corpus(data_root):
+    root=Path(data_root)
     info=json.loads((root/'manifest.json').read_text())
     assert info['language']=='en'
     shape=(info['stats']['packs'],2048)
@@ -166,8 +265,10 @@ def checkpoint(model,run,step,cfg):
     dump(run/'latest.json',dict(step=step,model=str(name),**cfg))
 
 def train(args,rank,world,model,path,dev):
-    bench=args.mode=='bench';run=Path('runs')/os.environ['JOB']
-    assert json.load(open('docs/parity.json'))['passed']
+    bench=args.mode=='bench';run=Path(args.run_root)/os.environ['JOB']
+    parity_report=args.report if args.use_ascendc else 'docs/parity.json'
+    if not bench:assert json.load(open(parity_report))['passed']
+    if bench:run.mkdir(parents=True,exist_ok=True)
     def log(*m):
         if rank==0:print(*m,flush=True)
     dist.init_process_group('hccl',timeout=datetime.timedelta(seconds=240))
@@ -182,12 +283,16 @@ def train(args,rank,world,model,path,dev):
         groups.append(dict(params=[table],weight_decay=0.,lr_scale=args.ngram_lr_scale))
     assert sum(len(g['params']) for g in groups)==len(params)
     opt=torch.optim.AdamW(groups,lr=args.lr,betas=(.9,.95),eps=1e-8,fused=True)
-    x,y,b,targets,useful=corpus()
+    x,y,b,targets,useful=corpus(args.data_root)
     batch=world*args.micro
     steps=math.ceil(len(x)/batch);warmup=max(1,round(steps*.04))
-    order=np.random.default_rng(1215).permutation(len(x))
-    # Fill the last group with zero-weight packs so every real row contributes exactly once.
-    order=np.pad(order,(0,steps*batch-len(x)),constant_values=-1).reshape(steps,batch)
+    warm=args.warmup_steps if bench else 0
+    if bench and args.benchmark_steps:
+        assert args.benchmark_steps>=warm+10
+        steps=args.benchmark_steps
+    order=np.random.default_rng(1215).permutation(len(x))[:steps*batch]
+    # Fill the final partial group with zero-weight packs.
+    order=np.pad(order,(0,steps*batch-len(order)),constant_values=-1).reshape(steps,batch)
     cfg=dict(args=vars(args),world=world,steps=steps,warmup=warmup,table_frozen=not table.requires_grad,seed=1215)
     if not rank:
         if not bench:(run/'started').touch(exist_ok=False)
@@ -198,7 +303,6 @@ def train(args,rank,world,model,path,dev):
         torch.npu.synchronize();dist.barrier();torch.npu.synchronize()
         return time.perf_counter()
     start=sync_time();n_tokens=n_targets=0;window=start;window_tokens=0
-    warm=8 if bench else 0
     for i,idx in enumerate(order):
         if i==warm:
             start=sync_time();wall=time.time();window=start;window_tokens=0
@@ -236,8 +340,15 @@ def train(args,rank,world,model,path,dev):
     elapsed=sync_time()-start
     summary=dict(dies=world,steps=i+1-warm,warmup_steps=warm,seconds=elapsed,start_unix=wall,end_unix=time.time(),
         tokens=n_tokens,assistant_tokens=n_targets,tokens_per_second=n_tokens/elapsed,assistant_tokens_per_second=n_targets/elapsed,
-        peak_gib=torch.npu.max_memory_allocated()/2**30,micro=args.micro,sequence_length=2048,last_loss=value,last_grad_norm=gn)
-    if rank==0:dump(run/'result.json',summary);log(summary)
+        ms_per_step=1000*elapsed/(i+1-warm),peak_gib=torch.npu.max_memory_allocated()/2**30,
+        peak_hbm_gib=torch.npu.max_memory_allocated()/2**30,
+        micro=args.micro,sequence_length=2048,last_loss=value,last_grad_norm=gn,
+        use_ascendc=args.use_ascendc,ascendc_dtype='FP32 bridge' if args.use_ascendc else None,
+        checkpoint=args.checkpoint or str(BASE/'model.safetensors'),data_root=args.data_root)
+    if bench:assert summary['steps']>=10,summary
+    if rank==0:
+        dump(Path(args.bench_report) if bench and args.bench_report else run/'result.json',summary)
+        log(summary)
     dist.destroy_process_group()
 
 if __name__=='__main__':main()

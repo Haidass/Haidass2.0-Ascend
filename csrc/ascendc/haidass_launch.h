@@ -3,6 +3,11 @@
 #include <cstdint>
 #include <acl/acl_rt.h>
 
+inline uint32_t HaidassBlockCount(uint32_t rows)
+{
+    return rows < 48 ? rows : 48;
+}
+
 void LaunchDecodeQkvPost(
     void* raw, void* history, void* canon, void* qNorm, void* kNorm,
     void* cos, void* sin, void* v0, void* valueMix, void* m1, void* m2,
@@ -25,3 +30,9 @@ void LaunchNgramLookup(
     void* bigramRows, void* trigramKeys, void* trigramRows, void* table,
     void* output, uint32_t batch, uint32_t bigramCount, uint32_t trigramCount,
     int64_t vocab, aclrtStream stream);
+
+void LaunchNgramLookupTrain(
+    void* tail, void* bounds, void* token, void* boundary, void* bigramKeys,
+    void* bigramRows, void* trigramKeys, void* trigramRows, void* table,
+    void* output, void* selectedRows, uint32_t batch, uint32_t bigramCount,
+    uint32_t trigramCount, int64_t vocab, aclrtStream stream);

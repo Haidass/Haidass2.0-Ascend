@@ -18,25 +18,28 @@ Single-node multi-NPU training and inference optimization library for **Haidass 
 
 All kernels below are compiled natively with `ccec`/`bisheng` (`csrc/ascendc/haidass_kernels.cpp`) into `haidass_ascend_c.so` and live-verified on physical Atlas 800T A3 (`npu:0`, FP32 strict parity gates).
 
-### 1. Native Ascend C Kernel & Training Benchmarks ([PR #1 JSON](docs/ascendc_pr1_bench.json) · [PR #2/3 JSON](docs/ascendc_pr2_train_bench.json))
+### 1. Native Ascend C Kernel & Training Benchmarks ([PR #1 JSON](docs/ascendc_pr1_bench.json) · [PR #2/3 JSON](docs/ascendc_pr2_train_bench.json) · [PR #4 E2E Train JSON](docs/ascendc_pr4_train_e2e.json))
 
-| Kernel / Workload | Shape | PyTorch Eager | Native Ascend C | Speedup | Parity Gate |
+| Kernel / Workload | Shape | PyTorch Eager | Native Ascend C | Speedup / Savings | Parity Gate |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **`haidass_ngram_lookup_ascendc`** (binary search + gather) | `B=256`, `210.9K` bigrams + `23.4K` trigrams | `414.31 µs` | **`25.93 µs`** | **`15.98×`** | `max_abs_diff = 0.0` (bit-exact) |
 | **`haidass_packed_qkv_post_ascendc`** (packed fwd micro) | `B=2, T=32` | `613.09 µs` | **`78.52 µs`** | **`7.81×`** | `max_abs_diff = 4.77e-7`, `v0_diff = 0.0` |
 | **`haidass_decode_qkv_post_ascendc`** (decode QKV micro) | `B=4, T=1` | `610.32 µs` | **`122.75 µs`** | **`4.97×`** | `max_abs_diff = 7.15e-7`, `v0_diff = 0.0` |
-| **Packed QKV-Post Fwd+Bwd (`HaidassPackedQKVPostFn`, 31 layers)** | `B=4, T=2048` (5 docs/seq, 48-block vectorized) | `138.16 ms` (`4.457 ms/L`) | **`110.47 ms`** (**`3.564 ms/L`**) | **`1.251×`** | **`grad_cosine = 1.0`**, `max_grad_diff = 2.29e-5` (all 6 grads) |
+| **Packed QKV-Post Fwd+Bwd (`HaidassPackedQKVPostFn`, 31 layers)** | `B=4, T=2048` (5 docs/seq, 48-block vectorized) | `138.16 ms` (`4.457 ms/L`) | **`110.47 ms`** (**`3.564 ms/L`**) | **`1.251×`** | **`grad_cosine = 1.0`**, `max_grad_diff = 1.43e-6` |
+| **End-to-End 1-Die Training (`train_ddp.py --use-ascendc`)** | Real `base` + `en_sft0` (`B=4, T=2048`, 31L) | `31,876 tok/s` (`18.49 GiB`) | **`33,265 tok/s`** (**`13.17 GiB`**) | **`+4.36%` tok/s · `-28.8%` HBM (`-5.32 GiB`)** | **`global_grad_cos = 0.999874`** (343/343 finite, `loss_diff = 2.2e-4`) |
 
-### 2. End-to-End Single-Die `ACLGraph` + Native Ascend C Decode (`haidass_ascend/infer/ascendc_engine.py`)
+### 2. End-to-End Single-Die `ACLGraph` + Native Ascend C Decode & Stochastic GRPO Rollout ([PR #4 Bench JSON](docs/ascendc_pr4_bench.json))
 
-Strict FP32 parity vs official `modeling_haidass.py`: **32/32 exact greedy tokens**, `max_logit_diff = 8.11e-5` (`< 1e-3` gate).
+Strict FP32 parity vs official `modeling_haidass.py`: **32/32 exact greedy tokens**, `max_logit_diff = 7.44e-5` (`< 1e-3` gate). Includes drop-in `generate_batch(..., temperature=0.8, top_p=0.95)` with EOS early-stop for GRPO rollouts.
 
-| Batch Size (`cap=96`) | Latency (`ms/step`) | Decode Throughput | Speedup vs Eager Baseline (`2,074 tok/s`) |
-| :---: | :---: | :---: | :---: |
-| `B = 1` | `8.986 ms` | `111.3 tok/s` | — |
-| `B = 16` | `11.504 ms` | `1,390.8 tok/s` | `0.67×` |
-| **`B = 100`** | **`25.560 ms`** | **`3,912.4 tok/s`** | **`1.886×`** |
-| **`B = 256`** | **`52.224 ms`** | **`4,902.0 tok/s`** | **`2.363×`** |
+| Mode & Batch Size (`cap=96`) | Latency (`ms/step`) | Decode Throughput | Speedup vs Eager Baseline (`2,074 tok/s`) |
+| :--- | :---: | :---: | :---: |
+| Greedy `B = 1` (FP32) | `8.986 ms` | `111.3 tok/s` | — |
+| Greedy `B = 16` (FP32) | `11.504 ms` | `1,390.8 tok/s` | `0.67×` |
+| **Greedy `B = 100` (FP32)** | **`25.560 ms`** | **`3,912.4 tok/s`** | **`1.886×`** |
+| **Greedy `B = 256` (FP32)** | **`52.224 ms`** | **`4,902.0 tok/s`** | **`2.363×`** |
+| **Stochastic GRPO Rollout `B = 100` (`T=0.8, p=0.95`)** | **`26.80 ms`** | **`3,730.8 tok/s`** (`3,620 e2e`) | **`1.799×`** |
+| **Stochastic GRPO Rollout `B = 256` (`T=0.8, p=0.95`)** | **`54.04 ms`** | **`4,737.6 tok/s`** (`4,600 e2e`) | **`2.284×`** |
 
 ## Reference Baselines (Atlas 800T A3 · Ascend 910)
 

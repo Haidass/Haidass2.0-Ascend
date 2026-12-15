@@ -151,6 +151,7 @@ class Engine:
         ngram_backend="searchsorted",
         qkv_backend="eager",
         graph_warmups=2,
+        bf16_linear=False,
     ):
         global torch_npu
         if torch_npu is None:
@@ -190,6 +191,7 @@ class Engine:
         self.ngram_backend = ngram_backend
         self.qkv_backend = qkv_backend
         self.graph_warmups = graph_warmups
+        self.bf16_linear = bf16_linear
         self.cache_dtype = torch.float16 if attention == "fused" else torch.float32
         self.states = {}
         self.state = None
@@ -215,6 +217,12 @@ class Engine:
         return torch.cat(
             (left * cos - right * sin, left * sin + right * cos, value[..., 32:]), -1
         )
+
+    def _linear(self, value, weight):
+        if not self.bf16_linear:
+            return F.linear(value, weight)
+        with torch.autocast("npu", dtype=torch.bfloat16):
+            return F.linear(value, weight)
 
     @torch.inference_mode()
     def start(self, x):
@@ -260,10 +268,10 @@ class Engine:
         v0 = None
         for i, block in enumerate(m.layers):
             if i == 2:
-                h = h + F.linear(F.embedding(gram, m.ngram.table), m.ngram.proj).float()
+                h = h + self._linear(F.embedding(gram, m.ngram.table), m.ngram.proj).float()
             attention = block.self_attn
             z = self._rms(h, block.input_layernorm)
-            raw = attention.qkv_proj(z).float()
+            raw = self._linear(z, attention.qkv_proj.weight).float()
             history = F.pad(raw, (0, 0, 2, 0))
             if self.qkv_backend == "ascendc":
                 if v0 is None:
@@ -300,10 +308,16 @@ class Engine:
             scores = (q @ k.transpose(2, 3)) * 0.125
             probability = scores.float().masked_fill(mask, -float("inf")).softmax(-1)
             output = (probability @ v).transpose(1, 2)
-            gate = attention.w_gate(z).float().sigmoid().unsqueeze(-1)
-            h = h + attention.o_proj((output.float() * gate).reshape(batch, width, 512)).float()
-            gated = block.mlp.gate_up_proj(self._rms(h, block.post_attention_layernorm))
-            h = h + block.mlp.down_proj(torch_npu.npu_swiglu(gated, dim=-1)).float()
+            gate = self._linear(z, attention.w_gate.weight).float().sigmoid().unsqueeze(-1)
+            h = h + self._linear(
+                (output.float() * gate).reshape(batch, width, 512), attention.o_proj.weight
+            ).float()
+            gated = self._linear(
+                self._rms(h, block.post_attention_layernorm), block.mlp.gate_up_proj.weight
+            )
+            h = h + self._linear(
+                torch_npu.npu_swiglu(gated, dim=-1), block.mlp.down_proj.weight
+            ).float()
         state.tail.copy_(ids[:, -2:].to(self.device))
         state.bounds.copy_(boundary[:, -2:].to(self.device))
         state.last_pos.copy_(positions[:, -1:].to(self.device))
@@ -313,7 +327,9 @@ class Engine:
         state.v0.copy_(v0[:, -1:])
         state.token.copy_(x_device[:, -1:])
         self.length = width
-        return F.linear(self._rms(h[:, -1].contiguous(), m.norm), m.embed_tokens.weight).float()
+        return self._linear(
+            self._rms(h[:, -1].contiguous(), m.norm), m.embed_tokens.weight
+        ).float()
 
     def _decode(self, bucket):
         state = self.state
@@ -353,12 +369,12 @@ class Engine:
         for i, block in enumerate(m.layers):
             if i == 2:
                 if self.ngram_backend == "ascendc":
-                    h = h + F.linear(gram, m.ngram.proj).float().unsqueeze(1)
+                    h = h + self._linear(gram, m.ngram.proj).float().unsqueeze(1)
                 else:
-                    h = h + F.linear(F.embedding(gram, m.ngram.table), m.ngram.proj).float()
+                    h = h + self._linear(F.embedding(gram, m.ngram.table), m.ngram.proj).float()
             attention = block.self_attn
             z = self._rms(h, block.input_layernorm)
-            raw = attention.qkv_proj(z).float()
+            raw = self._linear(z, attention.qkv_proj.weight).float()
             if self.qkv_backend == "ascendc":
                 combined = haidass_decode_qkv_post_ascendc(
                     raw, state.raw[i], attention.canon, self.qkv_norm_weights[i][0],
@@ -403,12 +419,20 @@ class Engine:
                 scores = (q @ keys[i].transpose(2, 3)) * 0.125
                 probability = scores.float().masked_fill(mask, -float("inf")).softmax(-1)
                 output = (probability @ values[i]).transpose(1, 2)
-            gate = attention.w_gate(z).float().sigmoid().unsqueeze(-1)
-            h = h + attention.o_proj((output.float() * gate).reshape(batch, 1, 512)).float()
-            gated = block.mlp.gate_up_proj(self._rms(h, block.post_attention_layernorm))
-            h = h + block.mlp.down_proj(torch_npu.npu_swiglu(gated, dim=-1)).float()
+            gate = self._linear(z, attention.w_gate.weight).float().sigmoid().unsqueeze(-1)
+            h = h + self._linear(
+                (output.float() * gate).reshape(batch, 1, 512), attention.o_proj.weight
+            ).float()
+            gated = self._linear(
+                self._rms(h, block.post_attention_layernorm), block.mlp.gate_up_proj.weight
+            )
+            h = h + self._linear(
+                torch_npu.npu_swiglu(gated, dim=-1), block.mlp.down_proj.weight
+            ).float()
         state.write_index.add_(1)
-        return F.linear(self._rms(h[:, -1].contiguous(), m.norm), m.embed_tokens.weight).float()
+        return self._linear(
+            self._rms(h[:, -1].contiguous(), m.norm), m.embed_tokens.weight
+        ).float()
 
     def _capture(self, bucket):
         state = self.state
@@ -538,6 +562,100 @@ class Engine:
             ms_per_step=1000 * elapsed / cap,
             graph_captures=sum(state.captures for state in self.states.values()) - captures_begin,
             graph_replays=sum(state.replays for state in self.states.values()) - replays_begin,
+        )
+        return dict(
+            results=results,
+            sequences=token_list,
+            behavior_logprobs=logprob_list,
+            speed=self.speed,
+        )
+
+    @torch.inference_mode()
+    def generate_batch(
+        self,
+        prompts,
+        max_new_tokens,
+        temperature=0.8,
+        top_p=0.95,
+        eos_token_id=EOS,
+        seed=None,
+    ):
+        if isinstance(prompts, torch.Tensor):
+            if prompts.ndim != 2:
+                raise ValueError("prompts tensor must have shape [batch, sequence]")
+            prompt_ids = prompts.detach().cpu()
+        else:
+            if not prompts:
+                raise ValueError("prompts must not be empty")
+            prompt_ids = pad(prompts)
+        batch = prompt_ids.size(0)
+        if max_new_tokens <= 0:
+            raise ValueError("max_new_tokens must be positive")
+        if prompt_ids.size(1) + max_new_tokens > self.max_seq_len:
+            raise ValueError("prompt plus max_new_tokens exceeds max_seq_len")
+        eos_ids = (eos_token_id,) if isinstance(eos_token_id, int) else tuple(eos_token_id)
+        if not eos_ids:
+            raise ValueError("eos_token_id must not be empty")
+        generator = None
+        if seed is not None:
+            generator = torch.Generator(device=self.device)
+            generator.manual_seed(seed)
+        uniforms = torch.rand(
+            (batch, max_new_tokens), device=self.device, generator=generator
+        )
+        torch.npu.synchronize()
+        begin = time.perf_counter()
+        logits = self.start(prompt_ids)
+        torch.npu.synchronize()
+        decode_begin = time.perf_counter()
+        tokens = torch.empty(
+            (max_new_tokens, batch), dtype=torch.long, device=self.device
+        )
+        logprobs = torch.zeros(
+            (max_new_tokens, batch), dtype=torch.float32, device=self.device
+        )
+        finished = torch.zeros(batch, dtype=torch.bool, device=self.device)
+        captures_begin = sum(state.captures for state in self.states.values())
+        replays_begin = sum(state.replays for state in self.states.values())
+        for step in range(max_new_tokens):
+            next_token, logprob = sample_nucleus(
+                logits, uniforms[:, step], temperature, top_p
+            )
+            tokens[step].copy_(torch.where(finished, PAD, next_token))
+            logprobs[step].copy_(logprob)
+            for eos in eos_ids:
+                finished |= next_token == eos
+            next_token = torch.where(finished, PAD, next_token)
+            all_finished = bool(finished.all().item())
+            if all_finished or step + 1 == max_new_tokens:
+                decode_steps = step + 1
+                break
+            logits = self.step(next_token[:, None])
+        torch.npu.synchronize()
+        elapsed = time.perf_counter() - decode_begin
+        total_elapsed = time.perf_counter() - begin
+        token_list = tokens[:decode_steps].transpose(0, 1).cpu().tolist()
+        logprob_list = logprobs[:decode_steps].transpose(0, 1).cpu().tolist()
+        results = decode_sequences(token_list, self.tok, stops=eos_ids)
+        generated = sum(row["tokens"] + int(row["eos"]) for row in results)
+        self.speed = dict(
+            prompts=batch,
+            group_size=1,
+            seconds=elapsed,
+            total_seconds=total_elapsed,
+            prefill_seconds=total_elapsed - elapsed,
+            generated=generated,
+            tokens_per_second=generated / elapsed,
+            end_to_end_tokens_per_second=generated / total_elapsed,
+            decode_steps=decode_steps,
+            ms_per_step=1000 * elapsed / decode_steps,
+            graph_captures=sum(state.captures for state in self.states.values()) - captures_begin,
+            graph_replays=sum(state.replays for state in self.states.values()) - replays_begin,
+            early_stopped=all_finished and decode_steps < max_new_tokens,
+            all_finished=all_finished,
+            temperature=temperature,
+            top_p=top_p,
+            eos_token_id=list(eos_ids),
         )
         return dict(
             results=results,

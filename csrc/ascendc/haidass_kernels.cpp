@@ -180,10 +180,15 @@ private:
                       work[VALUE_WIDTH + HEAD_DIM], HEAD_DIM);
         }
         PipeBarrier<PIPE_ALL>();
+        Muls(work[VALUE_WIDTH + 8], work[VALUE_WIDTH], 1.0f / HEAD_DIM, 8);
+        Adds(work[VALUE_WIDTH + 8], work[VALUE_WIDTH + 8], eps, 8);
+        Ln(work[VALUE_WIDTH + 16], work[VALUE_WIDTH + 8], 8);
+        Muls(work[VALUE_WIDTH + 16], work[VALUE_WIDTH + 16], -0.5f, 8);
+        Exp(work[VALUE_WIDTH + 16], work[VALUE_WIDTH + 16], 8);
+        PipeBarrier<PIPE_ALL>();
         for (uint32_t head = 0; head < 8; ++head) {
             const uint32_t base = offset + head * HEAD_DIM;
-            const float inverse = 1.0f / sqrt(
-                work.GetValue(VALUE_WIDTH + head) / HEAD_DIM + eps);
+            const float inverse = work.GetValue(VALUE_WIDTH + 16 + head);
             Muls(values[base], values[base], inverse, HEAD_DIM);
             Mul(values[base], values[base], weight[head * HEAD_DIM], HEAD_DIM);
         }
@@ -466,11 +471,15 @@ private:
                       scratch[QKV_WIDTH + HEAD_DIM], HEAD_DIM);
         }
         PipeBarrier<PIPE_ALL>();
+        Muls(scratch[QKV_WIDTH + 16], scratch[QKV_WIDTH], 1.0f / HEAD_DIM, 8);
+        Adds(scratch[QKV_WIDTH + 16], scratch[QKV_WIDTH + 16], eps, 8);
+        Ln(scratch[QKV_WIDTH + 8], scratch[QKV_WIDTH + 16], 8);
+        Muls(scratch[QKV_WIDTH + 8], scratch[QKV_WIDTH + 8], -0.5f, 8);
+        Exp(scratch[QKV_WIDTH + 8], scratch[QKV_WIDTH + 8], 8);
+        PipeBarrier<PIPE_ALL>();
         for (uint32_t head = 0; head < 8; ++head) {
             const uint32_t base = offset + head * HEAD_DIM;
-            const float inverse = 1.0f / sqrt(
-                scratch.GetValue(QKV_WIDTH + head) / HEAD_DIM + eps);
-            scratch.SetValue(QKV_WIDTH + 8 + head, inverse);
+            const float inverse = scratch.GetValue(QKV_WIDTH + 8 + head);
             Adds(work[base], gradOutput[base], 0.0f, HEAD_DIM);
             Mul(scratch[base], gradOutput[base], cosLocal, ROPE_HALF);
             Mul(scratch[base + ROPE_HALF], gradOutput[base + ROPE_HALF],
@@ -727,8 +736,13 @@ public:
         return 0;
     }
 
-    __aicore__ inline void Process()
+    template <bool SaveRows>
+    __aicore__ inline void Process(GM_ADDR selectedRows)
     {
+        GlobalTensor<int64_t> selectedRowsGm;
+        if constexpr (SaveRows) {
+            selectedRowsGm.SetGlobalBuffer((__gm__ int64_t*)selectedRows);
+        }
         LocalTensor<float> output = outputBuffer.Get<float>();
         for (uint32_t row = GetBlockIdx(); row < batch; row += GetBlockNum()) {
             const int64_t current = tokenGm.GetValue(row);
@@ -742,6 +756,9 @@ public:
             const int64_t bigram = Search(bigramKeysGm, bigramRowsGm, bigramCount, bigramQuery);
             const int64_t trigram = Search(trigramKeysGm, trigramRowsGm, trigramCount, trigramQuery);
             const int64_t tableRow = trigram != 0 ? trigram : bigram;
+            if constexpr (SaveRows) {
+                selectedRowsGm.SetValue(row, tableRow);
+            }
             DataCopy(output, tableGm[tableRow * HEAD_DIM], HEAD_DIM);
             PipeBarrier<PIPE_ALL>();
             DataCopy(outputGm[(uint64_t)row * HEAD_DIM], output, HEAD_DIM);
@@ -769,5 +786,17 @@ extern "C" __global__ __aicore__ void haidass_ngram_lookup_kernel(
     NgramLookupKernel op;
     op.Init(tail, bounds, token, boundary, bigramKeys, bigramRows, trigramKeys,
             trigramRows, table, output, batch, bigramCount, trigramCount, vocab);
-    op.Process();
+    op.Process<false>(nullptr);
+}
+
+extern "C" __global__ __aicore__ void haidass_ngram_lookup_train_kernel(
+    GM_ADDR tail, GM_ADDR bounds, GM_ADDR token, GM_ADDR boundary,
+    GM_ADDR bigramKeys, GM_ADDR bigramRows, GM_ADDR trigramKeys,
+    GM_ADDR trigramRows, GM_ADDR table, GM_ADDR output, GM_ADDR selectedRows,
+    uint32_t batch, uint32_t bigramCount, uint32_t trigramCount, int64_t vocab)
+{
+    NgramLookupKernel op;
+    op.Init(tail, bounds, token, boundary, bigramKeys, bigramRows, trigramKeys,
+            trigramRows, table, output, batch, bigramCount, trigramCount, vocab);
+    op.Process<true>(selectedRows);
 }
