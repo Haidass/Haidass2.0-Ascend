@@ -13,6 +13,14 @@ void CheckFloat(const at::Tensor& tensor, const char* name)
     TORCH_CHECK(tensor.is_contiguous(), name, " must be contiguous");
 }
 
+void CheckBfloat16(const at::Tensor& tensor, const char* name)
+{
+    TORCH_CHECK(tensor.device().type() == c10::DeviceType::PrivateUse1,
+                name, " must be an NPU tensor");
+    TORCH_CHECK(tensor.scalar_type() == at::kBFloat16, name, " must be bfloat16");
+    TORCH_CHECK(tensor.is_contiguous(), name, " must be contiguous");
+}
+
 void CheckInt64(const at::Tensor& tensor, const char* name)
 {
     TORCH_CHECK(tensor.device().type() == c10::DeviceType::PrivateUse1,
@@ -73,6 +81,47 @@ at::Tensor DecodeQkvPost(
                 "history must contain [B, 2, 1536]");
     at::Tensor output = at::empty_like(raw);
     LaunchDecodeQkvPost(
+        raw.data_ptr(), history.data_ptr(), canon.data_ptr(), qNorm.data_ptr(),
+        kNorm.data_ptr(), cos.data_ptr(), sin.data_ptr(), v0.data_ptr(),
+        valueMix.data_ptr(), m1.data_ptr(), m2.data_ptr(), output.data_ptr(),
+        rows, static_cast<float>(eps), firstLayer,
+        c10_npu::getCurrentNPUStream(raw.device().index()).stream());
+    return output;
+}
+
+at::Tensor DecodeQkvPostBf16(
+    at::Tensor raw, at::Tensor history, at::Tensor canon, at::Tensor qNorm,
+    at::Tensor kNorm, at::Tensor cos, at::Tensor sin, at::Tensor v0,
+    at::Tensor valueMix, at::Tensor m1, at::Tensor m2, double eps,
+    bool firstLayer)
+{
+    CheckBfloat16(raw, "raw");
+    CheckBfloat16(history, "history");
+    CheckBfloat16(canon, "canon");
+    CheckBfloat16(qNorm, "q_norm");
+    CheckBfloat16(kNorm, "k_norm");
+    CheckFloat(cos, "cos");
+    CheckFloat(sin, "sin");
+    CheckBfloat16(v0, "v0");
+    CheckBfloat16(valueMix, "value_mix");
+    CheckFloat(m1, "m1");
+    CheckFloat(m2, "m2");
+    TORCH_CHECK(raw.dim() == 2 || (raw.dim() == 3 && raw.size(1) == 1),
+                "decode raw must be [B, 1536] or [B, 1, 1536]");
+    const uint32_t rows = raw.size(0);
+    TORCH_CHECK(raw.size(-1) == 1536 && history.numel() == rows * 2 * 1536,
+                "history must contain [B, 2, 1536]");
+    TORCH_CHECK(canon.numel() == 1536 * 3, "canon must contain [3, 1536]");
+    TORCH_CHECK(qNorm.numel() == 512 && kNorm.numel() == 512,
+                "Q/K norm weights must contain 512 values");
+    TORCH_CHECK(cos.numel() == rows * 16 && sin.numel() == rows * 16,
+                "cos/sin must contain 16 values per token row");
+    TORCH_CHECK(v0.numel() == rows * 512, "v0 must contain 512 values per row");
+    TORCH_CHECK(valueMix.numel() == 2, "value_mix must contain two values");
+    TORCH_CHECK(m1.numel() == rows && m2.numel() == rows,
+                "masks must contain one value per token row");
+    at::Tensor output = at::empty_like(raw);
+    LaunchDecodeQkvPostBf16(
         raw.data_ptr(), history.data_ptr(), canon.data_ptr(), qNorm.data_ptr(),
         kNorm.data_ptr(), cos.data_ptr(), sin.data_ptr(), v0.data_ptr(),
         valueMix.data_ptr(), m1.data_ptr(), m2.data_ptr(), output.data_ptr(),
@@ -201,6 +250,7 @@ std::vector<at::Tensor> NgramLookupTrain(
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, module)
 {
     module.def("haidass_decode_qkv_post_ascendc", &DecodeQkvPost);
+    module.def("haidass_decode_qkv_post_bf16_ascendc", &DecodeQkvPostBf16);
     module.def("haidass_packed_qkv_post_fwd_ascendc", &PackedQkvPostFwd);
     module.def("haidass_packed_qkv_post_bwd_ascendc", &PackedQkvPostBwd);
     module.def("haidass_ngram_lookup_ascendc", &NgramLookup);

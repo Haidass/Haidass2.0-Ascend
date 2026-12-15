@@ -13,7 +13,9 @@ class Engine(_AclGraphEngine):
     def __init__(self, path, **kwargs):
         kwargs["qkv_backend"] = "ascendc"
         kwargs["ngram_backend"] = "ascendc"
-        kwargs.setdefault("attention", "eager")
+        kwargs.setdefault(
+            "attention", "sdpa" if kwargs.get("native_bf16") else "eager"
+        )
         super().__init__(path, **kwargs)
 
     @torch.inference_mode()
@@ -65,32 +67,65 @@ def _verify_early_stop(engine, histories, seed):
     }
 
 
-def _benchmark_mode(args, bf16_linear):
+def _benchmark_mode(args, bf16_linear, native_bf16=False):
     from ..bench.bench_decode import PARITY_PROMPTS, measure, verify_parity
 
+    options = {}
+    if args.attention is not None and (native_bf16 or not args.native_bf16):
+        options["attention"] = args.attention
     engine = Engine(
         args.checkpoint,
         device=args.device,
         use_graph=True,
         bf16_linear=bf16_linear,
+        native_bf16=native_bf16,
+        **options,
     )
     result = {
-        "linear_dtype": "bfloat16" if bf16_linear else "float32",
-        "bridge_dtype": "float32",
+        "linear_dtype": "bfloat16" if bf16_linear or native_bf16 else "float32",
+        "bridge_dtype": "bfloat16" if native_bf16 else "float32",
+        "native_bf16": native_bf16,
+        "attention": engine.attention,
         "greedy_benchmarks": [],
         "stochastic_rollout_benchmarks": [],
     }
     try:
-        parity = verify_parity(engine)
+        reference = None
+        if native_bf16:
+            reference = Engine(args.checkpoint, device=args.device, use_graph=False)
+        try:
+            parity = verify_parity(engine, reference)
+        finally:
+            if reference is not None:
+                reference.release()
         parity["strict_fp32_passed"] = parity["passed"]
         parity["passed"] = parity["matched"] == 32 and (
-            bf16_linear or parity["max_logit_diff"] < 1e-3
+            bf16_linear or native_bf16 or parity["max_logit_diff"] < 1e-3
         )
         parity["gate"] = (
-            "32/32 greedy tokens" if bf16_linear
+            "32/32 greedy tokens" if bf16_linear or native_bf16
             else "32/32 greedy tokens and max_logit_diff < 1e-3"
         )
         result["parity"] = parity
+        if native_bf16:
+            state = engine.state
+            keys, values, _ = state.caches[engine.active_bucket]
+            result["native_dtype_checks"] = {
+                "floating_parameters_bf16": all(
+                    parameter.dtype == torch.bfloat16
+                    for parameter in engine.m.parameters()
+                    if parameter.is_floating_point()
+                ),
+                "raw_history_bf16": all(
+                    history.dtype == torch.bfloat16 for history in state.raw
+                ),
+                "v0_bf16": state.v0.dtype == torch.bfloat16,
+                "kv_cache_bf16": all(
+                    tensor.dtype == torch.bfloat16 for tensor in (*keys, *values)
+                ),
+            }
+            if not all(result["native_dtype_checks"].values()):
+                raise AssertionError("native BF16 dtype gate failed")
         print(
             "PARITY",
             json.dumps({"mode": result["linear_dtype"], **parity}),
@@ -168,7 +203,17 @@ def main():
         action="store_true",
         help="also verify and benchmark BF16 linear projections with the FP32 Ascend C bridge",
     )
-    parser.add_argument("--report", default="docs/ascendc_pr4_bench.json")
+    parser.add_argument(
+        "--native-bf16",
+        action="store_true",
+        help="also verify and benchmark native BF16 weights, activations, and KV caches",
+    )
+    parser.add_argument(
+        "--attention",
+        choices=["eager", "fused", "incre_flash", "sdpa"],
+        default=None,
+    )
+    parser.add_argument("--report", default="docs/ascendc_pr5b_decode_bench.json")
     args = parser.parse_args()
 
     import torch_npu  # noqa: F401
@@ -202,6 +247,8 @@ def main():
         report["modes"]["fp32"] = _benchmark_mode(args, False)
         if args.bf16_linear:
             report["modes"]["bf16_linear"] = _benchmark_mode(args, True)
+        if args.native_bf16:
+            report["modes"]["native_bf16"] = _benchmark_mode(args, False, True)
         report["status"] = "passed"
         report["verified"] = True
     except Exception as error:

@@ -8,6 +8,7 @@ import torch.nn.functional as F
 from ..kernels.ngram import ngram_last
 from ..kernels.ascendc import (
     haidass_decode_qkv_post_ascendc,
+    haidass_decode_qkv_post_bf16_ascendc,
     haidass_ngram_lookup_ascendc,
     haidass_packed_qkv_post_fwd_ascendc,
 )
@@ -70,7 +71,7 @@ def sample_nucleus(logits, uniform=None, temperature=0.8, top_p=0.95):
 
 
 class _DecodeState:
-    def __init__(self, batch, layers, max_seq_len, device, cache_dtype):
+    def __init__(self, batch, layers, max_seq_len, device, cache_dtype, state_dtype):
         self.batch = batch
         self.device = device
         self.token = torch.zeros((batch, 1), dtype=torch.long, device=device)
@@ -79,9 +80,9 @@ class _DecodeState:
         self.last_pos = torch.zeros((batch, 1), dtype=torch.long, device=device)
         self.current_seg = torch.zeros((batch, 1), dtype=torch.long, device=device)
         self.write_index = torch.zeros(1, dtype=torch.long, device=device)
-        self.v0 = torch.zeros((batch, 1, 8, 64), dtype=torch.float32, device=device)
+        self.v0 = torch.zeros((batch, 1, 8, 64), dtype=state_dtype, device=device)
         self.raw = [
-            torch.zeros((batch, 2, 1536), dtype=torch.float32, device=device)
+            torch.zeros((batch, 2, 1536), dtype=state_dtype, device=device)
             for _ in range(layers)
         ]
         self.layers = layers
@@ -152,6 +153,7 @@ class Engine:
         qkv_backend="eager",
         graph_warmups=2,
         bf16_linear=False,
+        native_bf16=False,
     ):
         global torch_npu
         if torch_npu is None:
@@ -164,6 +166,10 @@ class Engine:
         if checkpoint.is_dir():
             checkpoint = checkpoint / "model.safetensors"
         self.device = device
+        self.native_bf16 = native_bf16
+        if native_bf16 and bf16_linear:
+            raise ValueError("native_bf16 and bf16_linear are separate modes")
+        self.activation_dtype = torch.bfloat16 if native_bf16 else torch.float32
         torch.npu.set_device(device)
         torch.npu.matmul.allow_hf32 = False
         model = build(ckpt=str(checkpoint)).eval()
@@ -174,9 +180,17 @@ class Engine:
         frequency = torch.arange(max_seq_len)[:, None] * model.model.rope_inv_freq("cpu")
         self.cs_cpu = torch.stack([frequency.cos(), frequency.sin()])
         self.cs = self.cs_cpu.to(device)
-        self.layer0_value_mix = torch.tensor([1.0, 0.0], dtype=torch.float32, device=device)
+        self.cs_cpu_native = self.cs_cpu.to(self.activation_dtype)
+        self.layer0_value_mix = torch.tensor(
+            [1.0, 0.0], dtype=self.activation_dtype, device=device
+        )
         self.m = model.model.to(device)
+        if self.native_bf16:
+            self.m = self.m.to(dtype=torch.bfloat16)
         self.net = model
+        self.qkv_canon = [
+            block.self_attn.canon.t().contiguous() for block in self.m.layers
+        ] if self.native_bf16 else None
         self.qkv_norm_weights = [
             (
                 block.self_attn.q_norm.weight.repeat(8).contiguous(),
@@ -192,11 +206,51 @@ class Engine:
         self.qkv_backend = qkv_backend
         self.graph_warmups = graph_warmups
         self.bf16_linear = bf16_linear
-        self.cache_dtype = torch.float16 if attention == "fused" else torch.float32
+        self.cache_dtype = (
+            torch.bfloat16 if native_bf16
+            else torch.float16 if attention == "fused" else torch.float32
+        )
         self.states = {}
         self.state = None
         self.length = 0
         self.speed = {}
+        self.profile_decode = False
+        self._profile_events = []
+        self.decode_profile = {}
+
+    def _profile_mark(self, category, layer=-1):
+        if self.profile_decode:
+            event = torch.npu.Event(enable_timing=True)
+            event.record()
+            self._profile_events.append((category, layer, event))
+
+    def _collect_decode_profile(self):
+        torch.npu.synchronize()
+        categories = {}
+        layers = {}
+        previous = None
+        for category, layer, event in self._profile_events:
+            if previous is not None:
+                elapsed = previous[2].elapsed_time(event)
+                categories[category] = categories.get(category, 0.0) + elapsed
+                if layer >= 0:
+                    key = (category, layer)
+                    layers[key] = layers.get(key, 0.0) + elapsed
+            previous = (category, layer, event)
+        total = sum(categories.values())
+        self.decode_profile = {
+            "total_ms": total,
+            "categories": {
+                key: {"ms": value, "percent": 100 * value / total if total else 0.0}
+                for key, value in categories.items()
+            },
+            "layers": [
+                {"category": category, "layer": layer, "ms": value}
+                for (category, layer), value in sorted(layers.items())
+            ],
+        }
+        self._profile_events = []
+        return self.decode_profile
 
     def _bucket(self, length):
         for bucket in (128, 256, 512, 1024, 2048):
@@ -206,9 +260,13 @@ class Engine:
             return self.max_seq_len
         raise ValueError(f"sequence length {length} exceeds {self.max_seq_len}")
 
-    @staticmethod
-    def _rms(value, module):
-        return torch_npu.npu_rms_norm(value.float(), module.weight, module.eps)[0]
+    def _activation(self, value):
+        return value if self.native_bf16 else value.float()
+
+    def _rms(self, value, module):
+        return torch_npu.npu_rms_norm(
+            self._activation(value), module.weight, module.eps
+        )[0]
 
     @staticmethod
     def _rope(value, cs):
@@ -219,7 +277,7 @@ class Engine:
         )
 
     def _linear(self, value, weight):
-        if not self.bf16_linear:
+        if self.native_bf16 or not self.bf16_linear:
             return F.linear(value, weight)
         with torch.autocast("npu", dtype=torch.bfloat16):
             return F.linear(value, weight)
@@ -238,6 +296,7 @@ class Engine:
                 self.max_seq_len,
                 self.device,
                 self.cache_dtype,
+                self.activation_dtype,
             )
         state = self.states[batch]
         self.state = state
@@ -259,21 +318,25 @@ class Engine:
         bad = segment[:, :, None] != segment[:, None, :]
         bad |= torch.ones(width, width, dtype=torch.bool).triu(1)
         mask = bad[:, None].to(self.device)
-        cs = self.cs_cpu[:, positions].unsqueeze(-2).to(self.device)
-        m1 = (positions >= 1).float().unsqueeze(-1).to(self.device)
-        m2 = (positions >= 2).float().unsqueeze(-1).to(self.device)
+        cs_source = self.cs_cpu_native if self.native_bf16 else self.cs_cpu
+        cs = cs_source[:, positions].unsqueeze(-2).to(self.device)
+        m1 = (positions >= 1).unsqueeze(-1).to(self.device, self.activation_dtype)
+        m2 = (positions >= 2).unsqueeze(-1).to(self.device, self.activation_dtype)
         x_device = cpu.to(self.device)
         m = self.m
-        h = m.embed_tokens(x_device).float()
+        h = self._activation(m.embed_tokens(x_device))
         v0 = None
         for i, block in enumerate(m.layers):
             if i == 2:
-                h = h + self._linear(F.embedding(gram, m.ngram.table), m.ngram.proj).float()
+                gram_value = self._linear(
+                    F.embedding(gram, m.ngram.table), m.ngram.proj
+                )
+                h = h + self._activation(gram_value)
             attention = block.self_attn
             z = self._rms(h, block.input_layernorm)
-            raw = self._linear(z, attention.qkv_proj.weight).float()
+            raw = self._activation(self._linear(z, attention.qkv_proj.weight))
             history = F.pad(raw, (0, 0, 2, 0))
-            if self.qkv_backend == "ascendc":
+            if self.qkv_backend == "ascendc" and not self.native_bf16:
                 if v0 is None:
                     v0 = torch.empty(
                         (batch, width, 8, 64), dtype=torch.float32, device=self.device
@@ -306,18 +369,25 @@ class Engine:
             values[i][:, :, :width].copy_(v)
             state.raw[i].copy_(history[:, -2:].to(self.device))
             scores = (q @ k.transpose(2, 3)) * 0.125
-            probability = scores.float().masked_fill(mask, -float("inf")).softmax(-1)
+            probability = self._activation(scores).masked_fill(
+                mask, -float("inf")
+            ).softmax(-1)
             output = (probability @ v).transpose(1, 2)
-            gate = self._linear(z, attention.w_gate.weight).float().sigmoid().unsqueeze(-1)
-            h = h + self._linear(
-                (output.float() * gate).reshape(batch, width, 512), attention.o_proj.weight
-            ).float()
+            gate = self._activation(
+                self._linear(z, attention.w_gate.weight)
+            ).sigmoid().unsqueeze(-1)
+            projected = self._linear(
+                (self._activation(output) * gate).reshape(batch, width, 512),
+                attention.o_proj.weight,
+            )
+            h = h + self._activation(projected)
             gated = self._linear(
                 self._rms(h, block.post_attention_layernorm), block.mlp.gate_up_proj.weight
             )
-            h = h + self._linear(
+            down = self._linear(
                 torch_npu.npu_swiglu(gated, dim=-1), block.mlp.down_proj.weight
-            ).float()
+            )
+            h = h + self._activation(down)
         state.tail.copy_(ids[:, -2:].to(self.device))
         state.bounds.copy_(boundary[:, -2:].to(self.device))
         state.last_pos.copy_(positions[:, -1:].to(self.device))
@@ -332,12 +402,14 @@ class Engine:
         ).float()
 
     def _decode(self, bucket):
+        self._profile_mark("start")
         state = self.state
         x = state.token
         batch = state.batch
         keys, values, segment_cache = state.caches[bucket]
         boundary = (x == PAD) | (state.tail[:, -1:] == PAD) | (state.tail[:, -1:] == 0)
-        if self.ngram_backend == "ascendc":
+        use_native_ngram = self.ngram_backend == "ascendc" and not self.native_bf16
+        if use_native_ngram:
             gram = haidass_ngram_lookup_ascendc(
                 self.m.ngram, state.tail, state.bounds, x, boundary
             )
@@ -348,7 +420,7 @@ class Engine:
                 state.bounds,
                 x,
                 boundary,
-                self.ngram_backend,
+                "searchsorted" if self.native_bf16 else self.ngram_backend,
             )
         next_tail = torch.cat((state.tail[:, 1:2], x), 1)
         next_bounds = torch.cat((state.bounds[:, 1:2], boundary), 1)
@@ -365,17 +437,30 @@ class Engine:
         mask = (segment_cache != state.current_seg) | (absolute > state.write_index)
         mask = mask[:, None, None, :]
         m = self.m
-        h = m.embed_tokens(x).float()
+        h = self._activation(m.embed_tokens(x))
+        self._profile_mark("prelude")
         for i, block in enumerate(m.layers):
             if i == 2:
-                if self.ngram_backend == "ascendc":
-                    h = h + self._linear(gram, m.ngram.proj).float().unsqueeze(1)
+                if use_native_ngram:
+                    gram_value = self._linear(gram, m.ngram.proj).unsqueeze(1)
                 else:
-                    h = h + self._linear(F.embedding(gram, m.ngram.table), m.ngram.proj).float()
+                    gram_value = self._linear(
+                        F.embedding(gram, m.ngram.table), m.ngram.proj
+                    )
+                h = h + self._activation(gram_value)
             attention = block.self_attn
             z = self._rms(h, block.input_layernorm)
-            raw = self._linear(z, attention.qkv_proj.weight).float()
-            if self.qkv_backend == "ascendc":
+            raw = self._activation(self._linear(z, attention.qkv_proj.weight))
+            self._profile_mark("qkv_proj", i)
+            if self.native_bf16:
+                combined = haidass_decode_qkv_post_bf16_ascendc(
+                    raw, state.raw[i], self.qkv_canon[i], self.qkv_norm_weights[i][0],
+                    self.qkv_norm_weights[i][1], cs[0], cs[1], state.v0,
+                    attention.value_mix if i else self.layer0_value_mix,
+                    m1, m2, attention.q_norm.eps, i == 0,
+                )
+                q, k, v = combined.view(batch, 1, 3, 8, 64).unbind(2)
+            elif self.qkv_backend == "ascendc":
                 combined = haidass_decode_qkv_post_ascendc(
                     raw, state.raw[i], attention.canon, self.qkv_norm_weights[i][0],
                     self.qkv_norm_weights[i][1], cs[0], cs[1], state.v0,
@@ -399,14 +484,22 @@ class Engine:
                     state.v0.copy_(v)
                 else:
                     v = attention.value_mix[0] * v + attention.value_mix[1] * state.v0
+            self._profile_mark("decode_qkv_post", i)
             q = q.transpose(1, 2).contiguous()
             k = k.transpose(1, 2).contiguous()
             v = v.transpose(1, 2).contiguous()
-            keys[i].index_copy_(2, state.write_index, k.to(self.cache_dtype))
-            values[i].index_copy_(2, state.write_index, v.to(self.cache_dtype))
+            if self.native_bf16:
+                keys[i].index_copy_(2, state.write_index, k)
+                values[i].index_copy_(2, state.write_index, v)
+                attention_query = q
+            else:
+                keys[i].index_copy_(2, state.write_index, k.to(self.cache_dtype))
+                values[i].index_copy_(2, state.write_index, v.to(self.cache_dtype))
+                attention_query = q.to(self.cache_dtype)
+            self._profile_mark("kv_cache_write", i)
             if self.attention == "fused":
                 output = torch_npu.npu_fused_infer_attention_score(
-                    q.to(self.cache_dtype),
+                    attention_query,
                     keys[i],
                     values[i],
                     atten_mask=mask,
@@ -415,24 +508,52 @@ class Engine:
                     input_layout="BNSD",
                     inner_precise=0,
                 )[0].transpose(1, 2)
+            elif self.attention == "incre_flash":
+                output = torch_npu.npu_incre_flash_attention(
+                    attention_query,
+                    keys[i],
+                    values[i],
+                    atten_mask=mask,
+                    num_heads=8,
+                    scale_value=0.125,
+                    input_layout="BNSD",
+                    inner_precise=0,
+                ).transpose(1, 2)
+            elif self.attention == "sdpa":
+                output = F.scaled_dot_product_attention(
+                    attention_query, keys[i], values[i],
+                    attn_mask=mask.logical_not(), scale=0.125,
+                ).transpose(1, 2)
             else:
                 scores = (q @ keys[i].transpose(2, 3)) * 0.125
-                probability = scores.float().masked_fill(mask, -float("inf")).softmax(-1)
+                probability = self._activation(scores).masked_fill(
+                    mask, -float("inf")
+                ).softmax(-1)
                 output = (probability @ values[i]).transpose(1, 2)
-            gate = self._linear(z, attention.w_gate.weight).float().sigmoid().unsqueeze(-1)
-            h = h + self._linear(
-                (output.float() * gate).reshape(batch, 1, 512), attention.o_proj.weight
-            ).float()
+            self._profile_mark("decode_attention", i)
+            gate = self._activation(
+                self._linear(z, attention.w_gate.weight)
+            ).sigmoid().unsqueeze(-1)
+            projected = self._linear(
+                (self._activation(output) * gate).reshape(batch, 1, 512),
+                attention.o_proj.weight,
+            )
+            h = h + self._activation(projected)
+            self._profile_mark("o_proj_head_gate", i)
             gated = self._linear(
                 self._rms(h, block.post_attention_layernorm), block.mlp.gate_up_proj.weight
             )
-            h = h + self._linear(
+            down = self._linear(
                 torch_npu.npu_swiglu(gated, dim=-1), block.mlp.down_proj.weight
-            ).float()
+            )
+            h = h + self._activation(down)
+            self._profile_mark("mlp", i)
         state.write_index.add_(1)
-        return self._linear(
+        logits = self._linear(
             self._rms(h[:, -1].contiguous(), m.norm), m.embed_tokens.weight
         ).float()
+        self._profile_mark("lm_head")
+        return logits
 
     def _capture(self, bucket):
         state = self.state
@@ -482,6 +603,8 @@ class Engine:
             state.replays += 1
         else:
             output = self._decode(bucket)
+            if self.profile_decode:
+                self._collect_decode_profile()
         self.length = end
         return output
 

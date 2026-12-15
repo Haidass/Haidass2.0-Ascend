@@ -1,4 +1,4 @@
-# Haidass 2.0 Ascend C PR #1–#5a audit
+# Haidass 2.0 Ascend C PR #1–#5b audit
 
 ## Roofline and launch wall
 
@@ -164,3 +164,51 @@ speed = rollout["speed"]
 ```
 
 The API masks finished rows with PAD, breaks the decode loop as soon as every row reaches EOS, and returns generated sequences, behavior log-probabilities, decoded results, and timing. `tokens_per_second` counts tokens through EOS over decode time; `end_to_end_tokens_per_second` also includes prefill. EOS synchronization happens on every decode step.
+
+## PR #5b: native BF16 decode and SDPA attention
+
+`haidass_ascend/infer/ascendc_engine.py` now selects `sdpa` by default only for `--native-bf16`; the FP32 default remains `eager`. Native BF16 uses `haidass_decode_qkv_post_bf16_kernel` with BF16 floating-point parameters, activations, raw history, V0 state, and KV caches. The final shared object is **991,464 bytes** with SHA-256 `68557bb207b6fba1f1d2d6a021d4f70156c436e7d6136786cc4040ce90474bad`.
+
+All PR #5b measurements ran synchronously in `tile-acc-910:cann9.2.0-beta.2` on physical Die 0 through `/dev/davinci0`, with `ASCEND_RT_VISIBLE_DEVICES` unset. The final report is `docs/ascendc_pr5b_decode_bench.json` (`status: passed`, `verified: true`). The existing sampler/N-gram CPU self-test also passed.
+
+Native BF16 SDPA matched **32/32** greedy tokens with `max_logit_diff = 0.9034457206726074`; its gate is exact greedy tokens and `strict_fp32_passed` is recorded as `false`. FP32 matched **32/32** with `max_logit_diff = 0.0000743865966796875`, passing the unchanged `< 1e-3` gate. Both EOS probes stopped after **1 decode step** with **4 generated tokens** and zero graph replays. All native BF16 parameter, raw-history, V0, and KV-cache dtype checks passed.
+
+Greedy and stochastic GRPO rollout used one warmup, `cap=96`, seed `20261216`, `temperature=0.8`, and `top_p=0.95`. Every measured run completed 96 decode steps with 95 graph replays and zero new graph captures. Throughput is decode-only except in the end-to-end column, which includes prefill.
+
+| Mode | Batch | Greedy tok/s | Greedy ms/step | Stochastic tok/s | Stochastic ms/step | Stochastic end-to-end tok/s | Unique sequences |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Native BF16 | 16 | 2,150.323954 | 7.440739 | 2,001.075974 | 7.995698 | 1,888.715203 | 16/16 |
+| Native BF16 | 100 | 8,142.960026 | 12.280547 | 7,481.864265 | 13.365653 | 7,081.796899 | 100/100 |
+| Native BF16 | 256 | 12,125.841624 | 21.111937 | 11,145.828479 | 22.968234 | 10,693.345864 | 255/256 |
+| Native BF16 | 512 | 14,589.426698 | 35.093908 | 13,363.654601 | 38.312873 | 12,877.738352 | 507/512 |
+| FP32 | 100 | 3,901.559651 | 25.630776 | 3,733.163754 | 26.786931 | 3,608.091277 | 100/100 |
+| FP32 | 256 | 4,900.545170 | 52.239086 | 4,729.935150 | 54.123364 | 4,595.761983 | 256/256 |
+
+Native BF16 speedups over FP32 are **2.087104× greedy / 2.004162× stochastic at B=100** and **2.474386× greedy / 2.356444× stochastic at B=256**. Native BF16 exceeded the 6,000–8,000 tok/s target at B=100, B=256, and B=512, peaking at **14,589.426698 tok/s**.
+
+Native BF16 greedy attention-backend comparison:
+
+| Backend | B=100 tok/s | B=100 ms/step | B=256 tok/s | B=256 ms/step |
+|---|---:|---:|---:|---:|
+| `fused` | 7,081.684472 | 14.120934 | 9,632.707758 | 26.576120 |
+| `incre` (`npu_incre_flash_attention`) | 7,423.376040 | 13.470960 | 10,529.534872 | 24.312565 |
+| `sdpa` (default) | 8,142.960026 | 12.280547 | 12,125.841624 | 21.111937 |
+| `eager` | 7,920.127553 | 12.626059 | 12,031.767974 | 21.277006 |
+
+The profile below used one non-graph decode step after one non-graph warmup step. Category values are NPU-event milliseconds; wall time includes host dispatch and unattributed work. These measurements are separate from the NPUGraph throughput table. Full per-layer event intervals are in the JSON report.
+
+| Profile category | FP32 B=100 ms | Native BF16 B=100 ms | FP32 B=256 ms | Native BF16 B=256 ms |
+|---|---:|---:|---:|---:|
+| Prelude | 0.548940 | 1.017660 | 0.550960 | 1.031700 |
+| QKV projection | 0.859160 | 3.042420 | 0.838180 | 0.794140 |
+| Decode QKV post | 11.445880 | 3.737600 | 22.468620 | 2.604220 |
+| KV-cache write | 6.697580 | 7.098760 | 18.107700 | 13.210660 |
+| Attention | 3.480360 | 2.091560 | 5.889240 | 3.312080 |
+| Output projection/head/gate | 1.096080 | 1.865960 | 1.271300 | 1.351240 |
+| MLP | 2.170220 | 5.298840 | 2.838100 | 1.947840 |
+| LM head | 0.157240 | 0.165060 | 0.213700 | 0.150020 |
+| **NPU-event total** | **26.455460** | **24.317860** | **52.177800** | **24.401900** |
+| Wall time | 27.582842 | 25.606128 | 53.375969 | 25.533664 |
+| Host/unattributed | 1.127382 | 1.288268 | 1.198169 | 1.131764 |
+
+At B=256, native BF16 reduced decode QKV post-processing from **22.468620 ms to 2.604220 ms**. Its largest remaining event category was KV-cache writes at **13.210660 ms (54.137833%)**; FP32's largest was decode QKV post-processing at **22.468620 ms (43.061647%)**.

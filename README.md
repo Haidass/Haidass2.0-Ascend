@@ -30,18 +30,20 @@ All kernels below are compiled natively with `ccec`/`bisheng` (`csrc/ascendc/hai
 | **End-to-End 1-Die Training (`micro=6`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `36,239 tok/s` (`26.00 GiB`) | **`38,920 tok/s`** (**`17.98 GiB`**) | **`+7.40%` same-B · `-30.9%` HBM (`-8.02 GiB`)** | Lower HBM than eager `micro=4`, **`+22.1%` faster!** |
 | **End-to-End 1-Die Training (`micro=8`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `36,732 tok/s` (`33.76 GiB`) | **`40,200 tok/s`** (**`22.94 GiB`**) | **`+9.44%` same-B · `-32.0%` HBM (`-10.82 GiB`)** | **`+26.1%` (`1.261×`) vs baseline `micro=4`!** |
 
-### 2. End-to-End Single-Die `ACLGraph` + Native Ascend C Decode & Stochastic GRPO Rollout ([PR #4 Bench JSON](docs/ascendc_pr4_bench.json))
+### 2. End-to-End Single-Die `ACLGraph` + Native Ascend C Decode & Stochastic GRPO Rollout ([PR #4 FP32 JSON](docs/ascendc_pr4_bench.json) · [PR #5b Native BF16 JSON](docs/ascendc_pr5b_decode_bench.json))
 
-Strict FP32 parity vs official `modeling_haidass.py`: **32/32 exact greedy tokens**, `max_logit_diff = 7.44e-5` (`< 1e-3` gate). Includes drop-in `generate_batch(..., temperature=0.8, top_p=0.95)` with EOS early-stop for GRPO rollouts.
+Both modes match **32/32 exact greedy tokens** against official `modeling_haidass.py` (FP32 default `max_logit_diff = 7.44e-5 < 1e-3`; Native BF16 SDPA `max_logit_diff = 0.903`, zero per-layer FP32↔BF16 casts). Includes drop-in `generate_batch(..., temperature=0.8, top_p=0.95)` with EOS early-stop.
 
-| Mode & Batch Size (`cap=96`) | Latency (`ms/step`) | Decode Throughput | Speedup vs Eager Baseline (`2,074 tok/s`) |
+| Mode & Batch Size (`cap=96`) | Greedy (`tok/s` · `ms/step`) | Stochastic GRPO (`tok/s` · `e2e`) | Speedup vs Eager Baseline (`2,074 tok/s`) |
 | :--- | :---: | :---: | :---: |
-| Greedy `B = 1` (FP32) | `8.986 ms` | `111.3 tok/s` | — |
-| Greedy `B = 16` (FP32) | `11.504 ms` | `1,390.8 tok/s` | `0.67×` |
-| **Greedy `B = 100` (FP32)** | **`25.560 ms`** | **`3,912.4 tok/s`** | **`1.886×`** |
-| **Greedy `B = 256` (FP32)** | **`52.224 ms`** | **`4,902.0 tok/s`** | **`2.363×`** |
-| **Stochastic GRPO Rollout `B = 100` (`T=0.8, p=0.95`)** | **`26.80 ms`** | **`3,730.8 tok/s`** (`3,620 e2e`) | **`1.799×`** |
-| **Stochastic GRPO Rollout `B = 256` (`T=0.8, p=0.95`)** | **`54.04 ms`** | **`4,737.6 tok/s`** (`4,600 e2e`) | **`2.284×`** |
+| FP32 `B = 100` (strict `<1e-3`) | `3,901.6` · `25.63 ms` | `3,733.2` · `3,608 e2e` | `1.88×` |
+| FP32 `B = 256` (strict `<1e-3`) | `4,900.5` · `52.24 ms` | `4,729.9` · `4,596 e2e` | `2.36×` |
+| **Native BF16 `B = 16` (`sdpa`)** | **`2,150.3`** · **`7.44 ms`** | **`2,001.1`** · `1,889 e2e` | `1.04×` (at 6.25× smaller batch!) |
+| **Native BF16 `B = 100` (`sdpa`)** | **`8,143.0`** · **`12.28 ms`** | **`7,481.9`** · `7,082 e2e` | **`3.93×`** |
+| **Native BF16 `B = 256` (`sdpa`)** | **`12,125.8`** · **`21.11 ms`** | **`11,145.8`** · `10,693 e2e` | **`5.85×`** |
+| **Native BF16 `B = 512` (`sdpa`)** | **`14,589.4`** · **`35.09 ms`** | **`13,363.7`** · `12,878 e2e` | **`7.03×`** |
+
+> **Profiler Insight (`B=256` Native BF16, `24.40 ms` NPU total)**: Native Ascend C slashed QKV post-processing from `22.47 ms → 2.60 ms` (`8.63×`), leaving PyTorch **KV-cache writes at `13.21 ms` (`54.1%` of total decode time)** — the direct target for PR #6 (fusing KV-cache scatter directly inside the Ascend C decode kernel).
 
 ## Reference Baselines (Atlas 800T A3 · Ascend 910)
 

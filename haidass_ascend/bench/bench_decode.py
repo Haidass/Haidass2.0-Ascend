@@ -64,15 +64,16 @@ class _CharacterTokenizer:
 
 
 @torch.inference_mode()
-def verify_parity(engine):
+def verify_parity(engine, reference_engine=None):
     prompts = [chat_ids(history) for history in PARITY_PROMPTS]
     x = pad(prompts)
-    ngram = engine.m.ngram
+    reference_engine = reference_engine or engine
+    ngram = reference_engine.m.ngram
     official_forward = ngram.forward
 
     def lookup(ids, boundary):
-        bigram, trigram = engine.lookup.rows(ids.cpu(), boundary.cpu())
-        rows = torch.where(trigram != 0, trigram, bigram).to(engine.device)
+        bigram, trigram = reference_engine.lookup.rows(ids.cpu(), boundary.cpu())
+        rows = torch.where(trigram != 0, trigram, bigram).to(reference_engine.device)
         return torch.nn.functional.linear(
             torch.nn.functional.embedding(rows, ngram.table), ngram.proj
         )
@@ -85,9 +86,9 @@ def verify_parity(engine):
     try:
         for step in range(8):
             fast = engine.start(x) if step == 0 else engine.step(x[:, -1:])
-            reference = engine.net(
-                input_ids=x.to(engine.device),
-                attention_mask=(x != 36802).long().to(engine.device),
+            reference = reference_engine.net(
+                input_ids=x.to(reference_engine.device),
+                attention_mask=(x != 36802).long().to(reference_engine.device),
                 use_cache=False,
                 logits_to_keep=1,
             ).logits[:, 0]
