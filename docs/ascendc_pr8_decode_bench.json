@@ -1,0 +1,342 @@
+{
+  "status": "passed",
+  "verified": true,
+  "pr": "8",
+  "requested_device": "/dev/davinci0",
+  "physical_die": 0,
+  "device": "npu:0",
+  "ascend_rt_visible_devices": null,
+  "docker_image": "tile-acc-910:cann9.2.0-beta.2",
+  "soc": "Ascend910_9382",
+  "npu_arch": "dav-2201",
+  "checkpoint": "/job/base",
+  "batches": [
+    1024
+  ],
+  "cap": 96,
+  "warmups": 1,
+  "seed": 20261216,
+  "temperature": 0.8,
+  "top_p": 0.95,
+  "baseline_tokens_per_second": 2074.3183904834746,
+  "target_tokens_per_second": 50000,
+  "artifacts": [
+    {
+      "path": "/workspace/haidass_ascend_c.cpython-312-aarch64-linux-gnu.so",
+      "bytes": 1047832,
+      "sha256": "1e1b651becbce9a8c503246dea6e5f6db734e2d2cfbb1618718d1394461e79ee"
+    }
+  ],
+  "native_fusions": {
+    "head_gate": {
+      "rows": 257,
+      "shape": [
+        257,
+        8,
+        64
+      ],
+      "max_abs_diff": 0.0,
+      "finite": true,
+      "passed": true
+    },
+    "residual_rms_norm": {
+      "rows": 257,
+      "sum_exact": true,
+      "norm_max_abs_diff": 0.001953125,
+      "finite": true,
+      "passed": true
+    },
+    "passed": true
+  },
+  "device_rope_and_kv_cache_fusion": {
+    "passed": true,
+    "cases": [
+      {
+        "batch": 53,
+        "first_layer": true,
+        "step_pos": 0,
+        "q_shape": [
+          53,
+          8,
+          1,
+          64
+        ],
+        "q_exact": true,
+        "history_exact": true,
+        "v0_exact": true,
+        "k_cache_exact": true,
+        "v_cache_exact": true,
+        "passed": true
+      },
+      {
+        "batch": 53,
+        "first_layer": true,
+        "step_pos": 7,
+        "q_shape": [
+          53,
+          8,
+          1,
+          64
+        ],
+        "q_exact": true,
+        "history_exact": true,
+        "v0_exact": true,
+        "k_cache_exact": true,
+        "v_cache_exact": true,
+        "passed": true
+      },
+      {
+        "batch": 53,
+        "first_layer": true,
+        "step_pos": 15,
+        "q_shape": [
+          53,
+          8,
+          1,
+          64
+        ],
+        "q_exact": true,
+        "history_exact": true,
+        "v0_exact": true,
+        "k_cache_exact": true,
+        "v_cache_exact": true,
+        "passed": true
+      },
+      {
+        "batch": 53,
+        "first_layer": false,
+        "step_pos": 0,
+        "q_shape": [
+          53,
+          8,
+          1,
+          64
+        ],
+        "q_exact": true,
+        "history_exact": true,
+        "v0_exact": true,
+        "k_cache_exact": true,
+        "v_cache_exact": true,
+        "passed": true
+      },
+      {
+        "batch": 53,
+        "first_layer": false,
+        "step_pos": 7,
+        "q_shape": [
+          53,
+          8,
+          1,
+          64
+        ],
+        "q_exact": true,
+        "history_exact": true,
+        "v0_exact": true,
+        "k_cache_exact": true,
+        "v_cache_exact": true,
+        "passed": true
+      },
+      {
+        "batch": 53,
+        "first_layer": false,
+        "step_pos": 15,
+        "q_shape": [
+          53,
+          8,
+          1,
+          64
+        ],
+        "q_exact": true,
+        "history_exact": true,
+        "v0_exact": true,
+        "k_cache_exact": true,
+        "v_cache_exact": true,
+        "passed": true
+      }
+    ],
+    "step_pos_dtype": "int64",
+    "step_pos_device": "npu:0",
+    "head_slice_bytes": 128,
+    "head_stride_bytes": 2048,
+    "aligned_32_bytes": true
+  },
+  "native_bf16": {
+    "linear_dtype": "bfloat16",
+    "bridge_dtype": "bfloat16",
+    "native_bf16": true,
+    "attention": "sdpa",
+    "greedy_benchmarks": [
+      {
+        "prompts": 1024,
+        "group_size": 1,
+        "seconds": 1.9640675369882956,
+        "total_seconds": 2.7745544579811394,
+        "prefill_seconds": 0.8104869209928438,
+        "generated": 98304,
+        "tokens_per_second": 50051.23202165416,
+        "decode_steps": 96,
+        "ms_per_step": 20.45903684362808,
+        "graph_captures": 0,
+        "graph_replays": 95,
+        "in_graph_token_scatter": true,
+        "batch": 1024,
+        "cap": 96,
+        "passed": true,
+        "linear_dtype": "bfloat16",
+        "speedup_vs_baseline": 24.12900172474892
+      }
+    ],
+    "stochastic_rollout_benchmarks": [
+      {
+        "prompts": 1024,
+        "group_size": 1,
+        "seconds": 2.5595833299448714,
+        "total_seconds": 3.4414467599708587,
+        "prefill_seconds": 0.8818634300259873,
+        "generated": 98304,
+        "tokens_per_second": 38406.25106826168,
+        "end_to_end_tokens_per_second": 28564.730724130804,
+        "decode_steps": 96,
+        "ms_per_step": 26.66232635359241,
+        "graph_captures": 0,
+        "graph_replays": 95,
+        "early_stopped": false,
+        "all_finished": false,
+        "temperature": 0.8,
+        "top_p": 0.95,
+        "eos_token_id": [
+          0,
+          36801
+        ],
+        "batch": 1024,
+        "cap": 96,
+        "max_new_tokens": 96,
+        "linear_dtype": "bfloat16",
+        "unique_sequences": 1002,
+        "passed": true,
+        "speedup_vs_baseline": 18.515118626176807
+      }
+    ],
+    "parity": {
+      "passed": true,
+      "prompts": 4,
+      "greedy_steps": 8,
+      "matched": 32,
+      "total": 32,
+      "max_logit_diff": 0.9491188526153564,
+      "logit_tolerance": 0.001,
+      "seconds": 0.977695684065111,
+      "errors": [
+        0.27074432373046875,
+        0.2794189453125,
+        0.28417205810546875,
+        0.27367401123046875,
+        0.8152551651000977,
+        0.9491188526153564,
+        0.5652003288269043,
+        0.9010438919067383
+      ],
+      "tokens": [
+        [
+          1584,
+          11297,
+          41,
+          41
+        ],
+        [
+          308,
+          7189,
+          4386,
+          712
+        ],
+        [
+          907,
+          284,
+          19909,
+          29818
+        ],
+        [
+          1766,
+          5246,
+          12,
+          14
+        ],
+        [
+          31,
+          14,
+          338,
+          7427
+        ],
+        [
+          7427,
+          7427,
+          4386,
+          199
+        ],
+        [
+          199,
+          199,
+          435,
+          7427
+        ],
+        [
+          7427,
+          7427,
+          2059,
+          199
+        ]
+      ],
+      "strict_fp32_passed": false,
+      "gate": "32/32 greedy tokens"
+    },
+    "native_dtype_checks": {
+      "floating_parameters_bf16": true,
+      "raw_history_bf16": true,
+      "v0_bf16": true,
+      "kv_cache_bf16": true
+    },
+    "graph_greedy_parity": {
+      "matched": 32,
+      "total": 32,
+      "passed": true,
+      "decode_argmax_in_graph": true,
+      "device_token_reuse": true,
+      "step_pos_update_in_graph": true,
+      "token_scatter_in_graph": true,
+      "argmax_input_dtype": "bfloat16"
+    },
+    "eos_early_stop": {
+      "passed": true,
+      "decode_steps": 1,
+      "generated": 4,
+      "early_stopped": true,
+      "eos_token_id": [
+        48,
+        1803,
+        7953,
+        9773
+      ]
+    },
+    "passed": true
+  },
+  "best_greedy": {
+    "prompts": 1024,
+    "group_size": 1,
+    "seconds": 1.9640675369882956,
+    "total_seconds": 2.7745544579811394,
+    "prefill_seconds": 0.8104869209928438,
+    "generated": 98304,
+    "tokens_per_second": 50051.23202165416,
+    "decode_steps": 96,
+    "ms_per_step": 20.45903684362808,
+    "graph_captures": 0,
+    "graph_replays": 95,
+    "in_graph_token_scatter": true,
+    "batch": 1024,
+    "cap": 96,
+    "passed": true,
+    "linear_dtype": "bfloat16",
+    "speedup_vs_baseline": 24.12900172474892
+  },
+  "throughput_target_met": true
+}

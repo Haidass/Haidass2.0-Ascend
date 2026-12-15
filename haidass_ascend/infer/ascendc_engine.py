@@ -134,6 +134,28 @@ def _benchmark_mode(args, bf16_linear, native_bf16=False):
         )
         if not parity["passed"]:
             raise AssertionError("greedy parity gate failed")
+        graph_greedy = engine.generate(
+            PARITY_PROMPTS, cap=8, stop_at_eos=False, time_generation=True
+        )
+        expected = [list(tokens) for tokens in zip(*parity["tokens"])]
+        matched = sum(
+            actual == expected_token
+            for row, reference in zip(graph_greedy["sequences"], expected)
+            for actual, expected_token in zip(row, reference)
+        )
+        result["graph_greedy_parity"] = {
+            "matched": matched,
+            "total": 32,
+            "passed": matched == 32 and graph_greedy["speed"]["in_graph_token_scatter"],
+            "decode_argmax_in_graph": True,
+            "device_token_reuse": True,
+            "step_pos_update_in_graph": True,
+            "token_scatter_in_graph": graph_greedy["speed"]["in_graph_token_scatter"],
+            "argmax_input_dtype": "bfloat16" if native_bf16 else "float32",
+        }
+        print("GRAPH_GREEDY", json.dumps(result["graph_greedy_parity"]), flush=True)
+        if not result["graph_greedy_parity"]["passed"]:
+            raise AssertionError("in-graph greedy parity gate failed")
         result["eos_early_stop"] = _verify_early_stop(
             engine, PARITY_PROMPTS, args.seed
         )

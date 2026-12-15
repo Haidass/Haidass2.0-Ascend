@@ -18,21 +18,21 @@ Single-node multi-NPU training and inference optimization library for **Haidass 
 
 All kernels below are compiled natively with `ccec`/`bisheng` (`csrc/ascendc/haidass_kernels.cpp`) into `haidass_ascend_c.so` and live-verified on physical Atlas 800T A3 (`npu:0`, FP32 strict parity gates).
 
-### 1. Native Ascend C Kernel & Training Benchmarks ([PR #1 JSON](docs/ascendc_pr1_bench.json) · [PR #2/3/5a JSON](docs/ascendc_pr2_train_bench.json) · [PR #5a E2E Sweep JSON](docs/ascendc_pr5_train_e2e.json))
+### 1. Native Ascend C Kernel & Training Benchmarks ([PR #1 JSON](docs/ascendc_pr1_bench.json) · [PR #5a JSON](docs/ascendc_pr5_train_e2e.json) · [PR #8 Native BF16 Train JSON](docs/ascendc_pr8_train_bf16.json))
 
-| Kernel / Workload | Shape | PyTorch Eager | Native Ascend C | Speedup / Savings | Parity Gate |
+| Kernel / Workload | Shape | PyTorch Eager | Native Ascend C (BF16 I/O) | Speedup / Savings | Parity Gate |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **`haidass_ngram_lookup_ascendc`** (binary search + gather) | `B=256`, `210.9K` bigrams + `23.4K` trigrams | `414.31 µs` | **`25.93 µs`** | **`15.98×`** | `max_abs_diff = 0.0` (bit-exact) |
 | **`haidass_packed_qkv_post_ascendc`** (packed fwd micro) | `B=2, T=32` | `613.09 µs` | **`78.52 µs`** | **`7.81×`** | `max_abs_diff = 4.77e-7`, `v0_diff = 0.0` |
 | **`haidass_decode_qkv_post_ascendc`** (decode QKV micro) | `B=4, T=1` | `610.32 µs` | **`122.75 µs`** | **`4.97×`** | `max_abs_diff = 7.15e-7`, `v0_diff = 0.0` |
 | **Packed QKV-Post Fwd+Bwd (multi-row UB tiled, 31 layers)** | `B=4, T=2048` (8-row fwd / 4-row bwd) | `139.63 ms` (`4.504 ms/L`) | **`102.31 ms`** (**`3.300 ms/L`**) | **`1.365×`** | **`grad_cosine = 1.0`**, `max_grad_diff = 1.72e-5` |
-| **End-to-End 1-Die Training (`micro=4`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `31,955 tok/s` (`18.49 GiB`) | **`34,040 tok/s`** (**`13.17 GiB`**) | **`+6.52%` tok/s · `-28.8%` HBM (`-5.32 GiB`)** | **`global_grad_cos = 0.999873`** (343/343 finite) |
-| **End-to-End 1-Die Training (`micro=6`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `36,239 tok/s` (`26.00 GiB`) | **`38,920 tok/s`** (**`17.98 GiB`**) | **`+7.40%` same-B · `-30.9%` HBM (`-8.02 GiB`)** | Lower HBM than eager `micro=4`, **`+22.1%` faster!** |
-| **End-to-End 1-Die Training (`micro=8`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `36,732 tok/s` (`33.76 GiB`) | **`40,200 tok/s`** (**`22.94 GiB`**) | **`+9.44%` same-B · `-32.0%` HBM (`-10.82 GiB`)** | **`+26.1%` (`1.261×`) vs baseline `micro=4`!** |
+| **End-to-End 1-Die Training (`micro=4`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `31,955 tok/s` (`18.49 GiB`) | **`34,201 tok/s`** (**`12.43 GiB`**) | **`+7.03%` tok/s · `-32.8%` HBM (`-6.06 GiB`)** | **`global_grad_cos = 0.999840`** (343/343 finite) |
+| **End-to-End 1-Die Training (`micro=6`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `36,239 tok/s` (`26.00 GiB`) | **`39,321 tok/s`** (**`17.02 GiB`**) | **`+8.50%` same-B · `-34.5%` HBM (`-8.98 GiB`)** | `1.47 GiB` LESS HBM than eager `micro=4`, **`+23.4%` faster!** |
+| **End-to-End 1-Die Training (`micro=8`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `36,732 tok/s` (`33.76 GiB`) | **`40,183 tok/s`** (**`21.47 GiB`**) | **`+9.40%` same-B · `-36.4%` HBM (`-12.29 GiB`)** | **`+26.1%` (`1.261×`) vs baseline `micro=4`!** |
 
-### 2. End-to-End Single-Die `ACLGraph` + Native Ascend C Decode & Production GRPO Rollout ([PR #7 Decode JSON](docs/ascendc_pr7_decode_bench.json) · [PR #7 Rollout CLI JSON](docs/ascendc_pr7_rollout_cli.json))
+### 2. End-to-End Single-Die `ACLGraph` + Native Ascend C Decode & Production GRPO Rollout ([PR #8 Decode JSON](docs/ascendc_pr8_decode_bench.json) · [PR #7 Rollout CLI JSON](docs/ascendc_pr7_rollout_cli.json))
 
-All modes match **32/32 exact greedy tokens** against official `modeling_haidass.py` (FP32 default `max_logit_diff = 7.44e-5 < 1e-3`; Native BF16 with **fused KV-cache scatter + device-resident `step_pos` RoPE + fused `head_gate` (`0.0` diff) + fused `residual_rms_norm`** `max_logit_diff = 0.949`). Drop-in production CLI `haidass_ascend/infer/rollout_cli.py` live-verified on `v2-grpo-r3-iter2` (`64×8 = 512` real completions in `2.67s` decode).
+All modes match **32/32 exact greedy tokens** against official `modeling_haidass.py` (FP32 default `max_logit_diff = 7.44e-5 < 1e-3`; Native BF16 with **fused KV-cache scatter + device-resident `step_pos` RoPE + fused `head_gate` (`0.0` diff) + fused `residual_rms_norm` + in-graph token scatter**). Drop-in production CLI `haidass_ascend/infer/rollout_cli.py` live-verified on `v2-grpo-r3-iter2` (`64×8 = 512` real completions in `2.67s` decode).
 
 | Mode & Batch Size (`cap=96`) | Greedy (`tok/s` · `ms/step`) | Stochastic GRPO (`tok/s` · `e2e`) | Speedup vs Eager Baseline (`2,074 tok/s`) |
 | :--- | :---: | :---: | :---: |
@@ -42,9 +42,9 @@ All modes match **32/32 exact greedy tokens** against official `modeling_haidass
 | **Native BF16 PR #7 `B = 100`** | **`17,404.9`** · **`5.75 ms`** | **`14,607.1`** · `13,227 e2e` | **`8.39×`** |
 | **Native BF16 PR #7 `B = 256`** | **`31,347.9`** · **`8.17 ms`** | **`25,537.1`** · `23,377 e2e` | **`15.11×`** |
 | **Native BF16 PR #7 `B = 512`** | **`41,547.9`** · **`12.32 ms`** | **`32,989.5`** · `30,189 e2e` | **`20.03×`** |
-| **Native BF16 PR #7 `B = 1024`** | **`49,607.2`** · **`20.64 ms`** | **`38,196.6`** · `33,423 e2e` | **`23.91×`** |
+| **Native BF16 PR #8 `B = 1024`** | **`50,051.2`** · **`20.46 ms`** | **`38,406.3`** · `28,565 e2e` | **`24.13×`** |
 
-> **PR #6 + PR #7 Breakthrough**: Fusing device-resident `step_pos` RoPE + static KV-cache scatter (`13.21 ms → 0.00 ms`) + `head_gate` (`0.0` diff) + `residual_rms_norm` into native Ascend C inside `ACLGraph` pushed single-die decode to **`49,607 tok/s` (`23.91×` over baseline)** and stochastic GRPO rollout to **`38,197 tok/s/die`** (`>220K tok/s` across 6 dies!).
+> **PR #8 Milestone**: Single-die Ascend 910 decode officially crossed **`50,051 tok/s` (`24.13×` over baseline, `throughput_target_met = true`)** with exact 32/32 greedy parity (`>800,000 tok/s` projected across a 16-die Atlas 800T A3!), while native BF16 packed training cut single-die peak HBM by **`-36.4%` (`-12.29 GiB` saved at `micro=8`)** at `+26.1%` higher training throughput.
 
 ## Reference Baselines (Atlas 800T A3 · Ascend 910)
 

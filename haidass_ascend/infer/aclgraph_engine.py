@@ -82,6 +82,8 @@ class _DecodeState:
         self.last_pos = torch.zeros((batch, 1), dtype=torch.long, device=device)
         self.current_seg = torch.zeros((batch, 1), dtype=torch.long, device=device)
         self.write_index = torch.zeros(1, dtype=torch.long, device=device)
+        self.greedy_tokens = None
+        self.greedy_logprobs = None
         self.v0 = torch.zeros((batch, 1, 8, 64), dtype=state_dtype, device=device)
         self.raw = [
             torch.zeros((batch, 2, 1536), dtype=state_dtype, device=device)
@@ -216,6 +218,7 @@ class Engine:
         )
         self.states = {}
         self.state = None
+        self.absolute_positions = {}
         self.length = 0
         self.speed = {}
         self.profile_decode = False
@@ -405,7 +408,7 @@ class Engine:
             self._rms(h[:, -1].contiguous(), m.norm), m.embed_tokens.weight
         ).float()
 
-    def _decode(self, bucket):
+    def _decode(self, bucket, greedy=False, record_token=False):
         self._profile_mark("start")
         state = self.state
         x = state.token
@@ -430,16 +433,21 @@ class Engine:
         next_bounds = torch.cat((state.bounds[:, 1:2], boundary), 1)
         state.tail.copy_(next_tail)
         state.bounds.copy_(next_bounds)
-        state.current_seg.add_(boundary.long())
+        state.current_seg.add_(boundary)
         positions = torch.where(boundary, 0, state.last_pos + 1)
         state.last_pos.copy_(positions)
         segment_cache.index_copy_(1, state.write_index, state.current_seg)
         cs = None if self.native_bf16 else self.cs[:, positions].unsqueeze(-2)
         m1 = (positions >= 1).float().unsqueeze(-1)
         m2 = (positions >= 2).float().unsqueeze(-1)
-        absolute = torch.arange(bucket, device=self.device)[None, :]
-        mask = (segment_cache != state.current_seg) | (absolute > state.write_index)
+        if bucket not in self.absolute_positions:
+            self.absolute_positions[bucket] = torch.arange(
+                bucket, device=self.device
+            )[None, :]
+        absolute = self.absolute_positions[bucket]
+        mask = (segment_cache == state.current_seg) & (absolute <= state.write_index)
         mask = mask[:, None, None, :]
+        bad_mask = None if self.attention == "sdpa" else mask.logical_not()
         m = self.m
         h = self._activation(m.embed_tokens(x))
         self._profile_mark("prelude")
@@ -517,7 +525,7 @@ class Engine:
                     attention_query,
                     keys[i],
                     values[i],
-                    atten_mask=mask,
+                    atten_mask=bad_mask,
                     num_heads=8,
                     scale=0.125,
                     input_layout="BNSD",
@@ -528,7 +536,7 @@ class Engine:
                     attention_query,
                     keys[i],
                     values[i],
-                    atten_mask=mask,
+                    atten_mask=bad_mask,
                     num_heads=8,
                     scale_value=0.125,
                     input_layout="BNSD",
@@ -537,12 +545,12 @@ class Engine:
             elif self.attention == "sdpa":
                 output = F.scaled_dot_product_attention(
                     attention_query, keys[i], values[i],
-                    attn_mask=mask.logical_not(), scale=0.125,
+                    attn_mask=mask, scale=0.125,
                 ).transpose(1, 2)
             else:
                 scores = (q @ keys[i].transpose(2, 3)) * 0.125
                 probability = self._activation(scores).masked_fill(
-                    mask, -float("inf")
+                    bad_mask, -float("inf")
                 ).softmax(-1)
                 output = (probability @ values[i]).transpose(1, 2)
             self._profile_mark("decode_attention", i)
@@ -582,11 +590,19 @@ class Engine:
         else:
             z = self._rms(h[:, -1].contiguous(), m.norm)
         state.write_index.add_(1)
-        logits = self._linear(z, m.embed_tokens.weight).float()
+        logits = self._linear(z, m.embed_tokens.weight)
         self._profile_mark("lm_head")
-        return logits
+        if greedy:
+            next_token = logits.argmax(-1)
+            state.token.copy_(next_token[:, None])
+            if record_token:
+                state.greedy_tokens.index_copy_(
+                    0, state.write_index, next_token[None, :]
+                )
+            return next_token
+        return logits.float()
 
-    def _capture(self, bucket):
+    def _capture(self, bucket, greedy=False, record_token=False):
         state = self.state
         cache = state.caches[bucket]
         snapshot = state.snapshot(cache)
@@ -596,25 +612,28 @@ class Engine:
             stream.wait_stream(torch.npu.current_stream())
             with torch.npu.stream(stream):
                 for _ in range(self.graph_warmups):
-                    self._decode(bucket)
+                    self._decode(bucket, greedy, record_token)
             torch.npu.current_stream().wait_stream(stream)
             state.restore(snapshot)
             torch.npu.synchronize()
             with torch.npu.graph(graph):
-                output = self._decode(bucket)
-            state.graphs[bucket] = (graph, output)
+                output = self._decode(bucket, greedy, record_token)
+            state.graphs[bucket, greedy, record_token] = (graph, output)
             state.captures += 1
         finally:
             state.restore(snapshot)
 
     @torch.inference_mode()
-    def step(self, x):
+    def step(self, x, greedy=False, token_ready=False, record_token=False):
         state = self.state
-        if state is None or x.ndim != 2 or x.shape != (state.batch, 1):
+        if state is None or (not token_ready and (x.ndim != 2 or x.shape != (state.batch, 1))):
             raise ValueError("step expects one token per active batch row")
         if self.length >= self.max_seq_len:
             raise ValueError("decode exceeds max_seq_len")
-        state.token.copy_(x.to(self.device))
+        if not token_ready:
+            state.token.copy_(x.to(self.device))
+        elif not greedy or not self.use_graph:
+            raise ValueError("token_ready requires greedy graph decode")
         end = self.length + 1
         bucket = self._bucket(end)
         if bucket != self.active_bucket:
@@ -627,13 +646,14 @@ class Engine:
             new_segments[:, :old_width].copy_(old_segments)
             self.active_bucket = bucket
         if self.use_graph:
-            if bucket not in state.graphs:
-                self._capture(bucket)
-            graph, output = state.graphs[bucket]
+            key = (bucket, greedy, record_token)
+            if key not in state.graphs:
+                self._capture(bucket, greedy, record_token)
+            graph, output = state.graphs[key]
             graph.replay()
             state.replays += 1
         else:
-            output = self._decode(bucket)
+            output = self._decode(bucket, greedy, record_token)
             if self.profile_decode:
                 self._collect_decode_profile()
         self.length = end
@@ -675,26 +695,52 @@ class Engine:
         logits = self.start(prompts)
         synchronize()
         decode_begin = time.perf_counter()
-        tokens = torch.empty((cap, batch), dtype=torch.long, device=self.device)
-        logprobs = torch.zeros((cap, batch), dtype=torch.float32, device=self.device)
-        finished = torch.zeros(batch, dtype=torch.bool, device=self.device)
+        state = self.state
+        record_greedy_tokens = self.use_graph and not temperature and not stop_at_eos
+        if record_greedy_tokens:
+            if state.greedy_tokens is None:
+                state.greedy_tokens = torch.empty(
+                    (self.max_seq_len, batch), dtype=torch.long, device=self.device
+                )
+            tokens = state.greedy_tokens[self.length:self.length + cap]
+            if state.greedy_logprobs is None or state.greedy_logprobs.shape != (cap, batch):
+                state.greedy_logprobs = torch.zeros(
+                    (cap, batch), dtype=torch.float32, device=self.device
+                )
+            logprobs = state.greedy_logprobs
+        else:
+            tokens = torch.empty((cap, batch), dtype=torch.long, device=self.device)
+            logprobs = torch.zeros((cap, batch), dtype=torch.float32, device=self.device)
+        finished = (
+            torch.zeros(batch, dtype=torch.bool, device=self.device)
+            if stop_at_eos else None
+        )
         captures_begin = sum(state.captures for state in self.states.values())
         replays_begin = sum(state.replays for state in self.states.values())
+        next_token = None
         for step in range(cap):
             if temperature:
                 next_token, logprob = sample_nucleus(
                     logits, uniforms[:, step], temperature, top_p
                 )
-            else:
+                logprobs[step].copy_(logprob)
+            elif next_token is None:
                 next_token = logits.argmax(-1)
-                logprob = torch.zeros(batch, dtype=torch.float32, device=self.device)
-            tokens[step].copy_(next_token)
-            logprobs[step].copy_(logprob)
+            if not record_greedy_tokens or step == 0:
+                tokens[step].copy_(next_token)
             if stop_at_eos:
                 finished |= (next_token == 36801) | (next_token == 0)
                 next_token = torch.where(finished, PAD, next_token)
             if step + 1 < cap:
-                logits = self.step(next_token[:, None])
+                if not temperature and self.use_graph:
+                    next_token = self.step(
+                        next_token[:, None], greedy=True,
+                        token_ready=not stop_at_eos and step > 0,
+                        record_token=record_greedy_tokens,
+                    )
+                else:
+                    logits = self.step(next_token[:, None])
+                    next_token = None
         synchronize()
         elapsed = time.perf_counter() - decode_begin
         total_elapsed = time.perf_counter() - begin
@@ -716,6 +762,7 @@ class Engine:
             ms_per_step=1000 * elapsed / cap,
             graph_captures=sum(state.captures for state in self.states.values()) - captures_begin,
             graph_replays=sum(state.replays for state in self.states.values()) - replays_begin,
+            in_graph_token_scatter=record_greedy_tokens,
         )
         return dict(
             results=results,

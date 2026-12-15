@@ -194,7 +194,7 @@ def ascendc_parity(model,path,dev,args):
         checkpoint=str(checkpoint),checkpoint_sha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
         data_root=str(root),data_manifest_sha256=hashlib.sha256((root/'manifest.json').read_bytes()).hexdigest(),
         batch=args.micro,tokens=x.size(1),documents_per_sequence=b.sum(1).tolist(),target_tokens=weight,
-        dtype='BF16 projections with FP32 Ascend C bridge',eager_loss=eager_loss.item(),
+        dtype='Native BF16 Ascend C I/O with FP32 UB compute',eager_loss=eager_loss.item(),
         ascendc_loss=native_loss.item(),loss_abs_diff=loss_diff,loss_tolerance=1e-3,
         global_grad_cosine=global_cosine,global_grad_tolerance=.9998,
         global_grad_max_abs_diff=max(v['max_abs_diff'] for v in modules.values()),
@@ -343,7 +343,7 @@ def train(args,rank,world,model,path,dev):
         ms_per_step=1000*elapsed/(i+1-warm),peak_gib=torch.npu.max_memory_allocated()/2**30,
         peak_hbm_gib=torch.npu.max_memory_allocated()/2**30,
         micro=args.micro,sequence_length=2048,last_loss=value,last_grad_norm=gn,
-        use_ascendc=args.use_ascendc,ascendc_dtype='FP32 bridge' if args.use_ascendc else None,
+        use_ascendc=args.use_ascendc,ascendc_dtype='Native BF16 I/O, FP32 UB compute' if args.use_ascendc else None,
         checkpoint=args.checkpoint or str(BASE/'model.safetensors'),data_root=args.data_root)
     if bench:assert summary['steps']>=10,summary
     if rank==0:

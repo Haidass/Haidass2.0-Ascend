@@ -1,4 +1,4 @@
-# Haidass 2.0 Ascend C PR #1–#6 audit
+# Haidass 2.0 Ascend C PR #1–#8 audit
 
 ## Roofline and launch wall
 
@@ -212,3 +212,81 @@ The profile below used one non-graph decode step after one non-graph warmup step
 | Host/unattributed | 1.127382 | 1.288268 | 1.198169 | 1.131764 |
 
 At B=256, native BF16 reduced decode QKV post-processing from **22.468620 ms to 2.604220 ms**. Its largest remaining event category was KV-cache writes at **13.210660 ms (54.137833%)**; FP32's largest was decode QKV post-processing at **22.468620 ms (43.061647%)**.
+
+
+## PR #6: device-resident RoPE position and fused KV-cache scatter
+
+All PR #6 measurements ran synchronously in `tile-acc-910:cann9.2.0-beta.2` on physical Die 0 through `/dev/davinci0`, with `ASCEND_RT_VISIBLE_DEVICES` unset. The verified shared object was 1,029,512 bytes with SHA-256 `5ef3ba8559362043a704548208ea9739e6aac747abe8b1c322ae955f9a4d5ce3`. All six KV-cache fusion cases passed exact Q, raw-history, V0, K-cache, and V-cache checks at step positions 0, 7, and 15 in both layer modes. Native BF16 matched 32/32 greedy tokens; FP32 also matched 32/32 with `max_logit_diff = 0.0000743865966796875`.
+
+Native BF16 decode used one warmup, `cap=96`, 96 generated tokens per prompt, and 95 graph replays. Stochastic rollout used seed `20261216`, `temperature=0.8`, and `top_p=0.95`.
+
+| Batch | Greedy tok/s | Greedy ms/step | Stochastic tok/s | Stochastic end-to-end tok/s | Stochastic ms/step |
+|---:|---:|---:|---:|---:|---:|
+| 16 | 4,184.786997 | 3.823373 | 3,665.857893 | 3,300.192979 | 4.364599 |
+| 100 | 14,994.309145 | 6.669197 | 12,912.164357 | 11,909.750928 | 7.744635 |
+| 256 | 28,081.593335 | 9.116292 | 23,321.871890 | 21,567.757199 | 10.976820 |
+| 512 | 39,542.320932 | 12.948152 | 31,785.290445 | 29,309.383310 | 16.108080 |
+
+Full fusion, parity, rollout, and timing diagnostics are in `docs/ascendc_pr6_kvfusion_bench.json` (`status: passed`, `verified: true`).
+
+## PR #7: fused head-gate and residual RMSNorm
+
+PR #7 added native BF16 `head_gate` and `residual_rms_norm` kernels to the PR #6 graph path. Head-gate parity was exact (`max_abs_diff = 0.0`); residual RMSNorm had exact residual sums and `norm_max_abs_diff = 0.001953125`. Native BF16 matched 32/32 greedy tokens with `max_logit_diff = 0.9491188526153564`; its acceptance gate is exact greedy tokens.
+
+All PR #7 measurements ran synchronously on physical Die 0 with `ASCEND_RT_VISIBLE_DEVICES` unset. The verified shared object was 1,047,832 bytes with SHA-256 `1e1b651becbce9a8c503246dea6e5f6db734e2d2cfbb1618718d1394461e79ee`.
+
+| Batch | Greedy tok/s | Greedy ms/step | Stochastic tok/s | Stochastic end-to-end tok/s | Stochastic ms/step |
+|---:|---:|---:|---:|---:|---:|
+| 16 | 5,238.158468 | 3.054509 | 4,459.953921 | 3,965.070291 | 3.587481 |
+| 100 | 17,404.894479 | 5.745510 | 14,607.117430 | 13,226.953813 | 6.845978 |
+| 256 | 31,347.917196 | 8.166412 | 25,537.088688 | 23,376.798366 | 10.024635 |
+| 512 | 41,547.862263 | 12.323137 | 32,989.526738 | 30,189.356973 | 15.520077 |
+| 1,024 | 49,607.243241 | 20.642147 | 38,196.598370 | 33,422.521210 | 26.808670 |
+
+The best greedy result was **23.914961×** the 2,074.318390 tok/s baseline. Full diagnostics are in `docs/ascendc_pr7_decode_bench.json` (`status: passed`, `verified: true`).
+
+## PR #8: native BF16 decode freeze and packed training
+
+### Decode freeze
+
+The PR #8 decode freeze used the PR #7 artifact and passed native-fusion, KV-cache, 32/32 greedy-token, graph-parity, and EOS early-stop gates. At B=1,024, greedy decode reached **50,051.232022 tok/s**, **24.129002×** baseline, exceeding the 50,000 tok/s target (`throughput_target_met: true`).
+
+| Batch | Greedy tok/s | Greedy ms/step | Stochastic tok/s | Stochastic end-to-end tok/s | Stochastic ms/step |
+|---:|---:|---:|---:|---:|---:|
+| 1,024 | 50,051.232022 | 20.459037 | 38,406.251068 | 28,564.730724 | 26.662326 |
+
+The frozen decode artifact is 1,047,832 bytes with SHA-256 `1e1b651becbce9a8c503246dea6e5f6db734e2d2cfbb1618718d1394461e79ee`; see `docs/ascendc_pr8_decode_bench.json` (`status: passed`, `verified: true`).
+
+### PR #8c: native BF16 packed forward/backward
+
+The packed BF16 forward now keeps its two cross-tile history rows in a dedicated two-row FP32 `prefixBuffer`, separate from output tiles and scratch storage. The rebuilt training shared object is 1,120,488 bytes with SHA-256 `c1595669c6e567457344fd7bb465d798b8c5ad4b2d16afe2d6392788432ea43a`. All PR #8c checks ran synchronously on physical Die 0 through `/dev/davinci0`, with `ASCEND_RT_VISIBLE_DEVICES` unset.
+
+The isolated B=2, T=16 test compared native BF16 I/O against explicit FP32 computation followed by BF16 rounding. Row 3 was exact in both layer modes, as was the V0 state. All six gradients passed in both modes: 12/12 were finite, the worst individual cosine was **0.999995768070221**, and the largest individual absolute difference was **0.015625** for BF16 `d_raw`.
+
+| Layer mode | Output max abs diff | V0 max abs diff | Row-3 max abs diff | Global gradient cosine | Six gradients finite |
+|---|---:|---:|---:|---:|---:|
+| Layer 0 | 0.000030517578125 | 0.0 | 0.0 | 0.9999958872795105 | 6/6 |
+| Residual layer | 0.000030517578125 | 0.0 | 0.0 | 0.9999958872795105 | 6/6 |
+
+| Gradient | Worst max abs diff across modes | Worst cosine across modes |
+|---|---:|---:|
+| `d_raw` | 0.015625 | 0.999995768070221 |
+| `d_canon_w` | 0.0005432963371276855 | 1.0 |
+| `d_q_norm_w` | 0.00000095367431640625 | 0.9999998807907104 |
+| `d_k_norm_w` | 0.00000095367431640625 | 0.9999999403953552 |
+| `d_value_mix` | 0.00000008940696716308594 | 1.0 |
+| `d_v0` | 0.0009765625 | 0.9999995231628418 |
+
+Real `base` + `en_sft0` parity used B=4, T=2048, 6,668 target tokens, and all 31 layers. Eager loss was **1.4242438077926636**, native loss was **1.4248621463775635**, absolute loss difference was **0.0006183385848999023** (`< 1e-3`), global gradient cosine was **0.9998396039009094** (`>= 0.9998`), global maximum absolute gradient difference was **0.0028420835733413696**, and **343/343 gradient tensors were finite**.
+
+Each sweep used 2 warmups followed by 10 measured optimizer steps. Throughput counts real non-padding tokens; memory is peak allocated HBM reported by Torch-NPU.
+
+| Micro | Real tokens | Assistant tokens | tok/s | Assistant tok/s | ms/step | Peak HBM GiB | Speedup vs eager micro=4 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 81,846 | 67,409 | 34,201.191300 | 28,168.366253 | 239.307454 | 12.430863 | 1.072934× |
+| 6 | 122,805 | 101,579 | 39,320.546754 | 32,524.260566 | 312.317631 | 17.023256 | 1.233535× |
+| 8 | 163,715 | 136,763 | 40,182.902431 | 33,567.689492 | 407.424527 | 21.468571 | 1.260588× |
+| 10 | 204,683 | 170,064 | 37,832.871377 | 31,434.019620 | 541.018941 | 26.291242 | 1.186864× |
+| 12 | 245,643 | 204,628 | 38,573.178124 | 32,132.616411 | 636.823337 | 31.324954 | 1.210089× |
+
+The eager micro=4 reference is **31,876.323362 tok/s / 18.488290 GiB**. At micro=8, PR #5a recorded **40,199.677642 tok/s / 22.938643 GiB**; PR #8c preserved throughput within **0.041730%** and reduced peak HBM by **1.470071 GiB**. Micro=10 and micro=12 also completed with finite losses and gradients; micro=8 remained the throughput optimum. Full raw summaries, all 343 per-module parity entries, row-level isolated diagnostics, artifact hashes, references, and gates are in `docs/ascendc_pr8_train_bf16.json` (`status: passed`, `verified: true`).

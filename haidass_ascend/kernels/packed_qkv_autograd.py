@@ -11,7 +11,8 @@ class HaidassPackedQKVPostFn(torch.autograd.Function):
             raw.dtype, canon.dtype, q_norm.dtype, k_norm.dtype, value_mix.dtype,
             None if v0 is None else v0.dtype,
         )
-        raw = _dense(raw).float()
+        ctx.native_bf16 = raw.dtype == torch.bfloat16
+        raw = _dense(raw) if ctx.native_bf16 else _dense(raw).float()
         canon = _dense(canon).float().t().contiguous()
         q_norm = _dense(q_norm).float()
         k_norm = _dense(k_norm).float()
@@ -34,9 +35,13 @@ class HaidassPackedQKVPostFn(torch.autograd.Function):
                 (*raw.shape[:-1], 512), dtype=raw.dtype, device=raw.device
             )
         else:
-            v0 = _dense(v0).float()
+            v0 = _dense(v0).to(raw.dtype) if ctx.native_bf16 else _dense(v0).float()
         state = torch.empty_like(v0) if first_layer else v0
-        output = _extension().haidass_packed_qkv_post_fwd_ascendc(
+        forward = (
+            _extension().haidass_packed_qkv_post_fwd_bf16_ascendc
+            if ctx.native_bf16 else _extension().haidass_packed_qkv_post_fwd_ascendc
+        )
+        output = forward(
             raw, canon, q_norm, k_norm, cos, sin, state, value_mix,
             m1, m2, float(eps), bool(first_layer),
         )
@@ -58,9 +63,17 @@ class HaidassPackedQKVPostFn(torch.autograd.Function):
         if ctx.first_layer and grad_state is not None:
             grad_output = grad_output.clone()
             grad_output[..., 1024:].add_(grad_state.view_as(grad_output[..., 1024:]))
-        gradients = _extension().haidass_packed_qkv_post_bwd_ascendc(
+        backward = (
+            _extension().haidass_packed_qkv_post_bwd_bf16_ascendc
+            if ctx.native_bf16 else _extension().haidass_packed_qkv_post_bwd_ascendc
+        )
+        grad_output = (
+            _dense(grad_output).to(raw.dtype)
+            if ctx.native_bf16 else _dense(grad_output).float()
+        )
+        gradients = backward(
             raw, canon, q_norm, k_norm, cos, sin, state, value_mix, m1, m2,
-            _dense(grad_output).float(), ctx.eps, ctx.first_layer,
+            grad_output, ctx.eps, ctx.first_layer,
         )
         d_raw, d_canon, d_q_norm, d_k_norm, d_value_mix, d_v0 = gradients
         raw_dtype, canon_dtype, q_dtype, k_dtype, mix_dtype, v0_dtype = ctx.input_dtypes

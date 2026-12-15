@@ -63,6 +63,7 @@ def verify_native_fusions(device):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--pr", default="7")
     parser.add_argument("--checkpoint", default="/job/base")
     parser.add_argument("--device", default="npu:0")
     parser.add_argument("--batches", type=int, nargs="+", default=[16, 100, 256, 512, 1024])
@@ -82,7 +83,7 @@ def main():
     report = {
         "status": "running",
         "verified": False,
-        "pr": "7",
+        "pr": args.pr,
         "requested_device": "/dev/davinci0",
         "physical_die": int(os.environ.get("HAIDASS_PHYSICAL_DIE", "0")),
         "device": args.device,
@@ -110,7 +111,7 @@ def main():
     }
     try:
         if report["physical_die"] != 0 or args.device != "npu:0":
-            raise ValueError("PR7 verification is restricted to physical Die 0 / npu:0")
+            raise ValueError(f"PR{args.pr} verification is restricted to physical Die 0 / npu:0")
         if report["ascend_rt_visible_devices"] is not None:
             raise ValueError("ASCEND_RT_VISIBLE_DEVICES must be unset")
         report["native_fusions"] = verify_native_fusions(args.device)
@@ -138,7 +139,7 @@ def main():
                 benchmark["speedup_vs_baseline"] = (
                     benchmark["tokens_per_second"] / report["baseline_tokens_per_second"]
                 )
-                print("PR7_SPEED", json.dumps(benchmark), flush=True)
+                print(f"PR{args.pr}_SPEED", json.dumps(benchmark), flush=True)
         greedy = report["native_bf16"]["greedy_benchmarks"]
         best = max(greedy, key=lambda value: value["tokens_per_second"])
         report["best_greedy"] = best

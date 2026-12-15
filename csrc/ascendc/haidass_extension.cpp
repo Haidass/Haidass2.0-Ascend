@@ -66,6 +66,35 @@ void CheckQkvArguments(
                 "masks must contain one value per token row");
 }
 
+void CheckPackedQkvArgumentsBf16(
+    const at::Tensor& raw, const at::Tensor& canon, const at::Tensor& qNorm,
+    const at::Tensor& kNorm, const at::Tensor& cos, const at::Tensor& sin,
+    const at::Tensor& v0, const at::Tensor& valueMix, const at::Tensor& m1,
+    const at::Tensor& m2)
+{
+    CheckBfloat16(raw, "raw");
+    CheckBfloat16(v0, "v0");
+    CheckFloat(canon, "canon");
+    CheckFloat(qNorm, "q_norm");
+    CheckFloat(kNorm, "k_norm");
+    CheckFloat(cos, "cos");
+    CheckFloat(sin, "sin");
+    CheckFloat(valueMix, "value_mix");
+    CheckFloat(m1, "m1");
+    CheckFloat(m2, "m2");
+    TORCH_CHECK(raw.size(-1) == 1536, "raw last dimension must be 1536");
+    TORCH_CHECK(canon.numel() == 1536 * 3, "canon must contain [1536, 3]");
+    TORCH_CHECK(qNorm.numel() == 512 && kNorm.numel() == 512,
+                "Q/K norm weights must contain 512 values");
+    TORCH_CHECK(valueMix.numel() == 2, "value_mix must contain two values");
+    TORCH_CHECK(cos.numel() == raw.numel() / 1536 * 16 &&
+                sin.numel() == raw.numel() / 1536 * 16,
+                "cos/sin must contain 16 values per token row");
+    TORCH_CHECK(v0.numel() == raw.numel() / 3, "v0 must contain 512 values per token row");
+    TORCH_CHECK(m1.numel() == raw.numel() / 1536 && m2.numel() == raw.numel() / 1536,
+                "masks must contain one value per token row");
+}
+
 at::Tensor DecodeQkvPost(
     at::Tensor raw, at::Tensor history, at::Tensor canon, at::Tensor qNorm,
     at::Tensor kNorm, at::Tensor cos, at::Tensor sin, at::Tensor v0,
@@ -271,6 +300,61 @@ std::vector<at::Tensor> PackedQkvPostBwd(
     return {dRaw, dCanon, dQNorm, dKNorm, dValueMix, dV0};
 }
 
+at::Tensor PackedQkvPostFwdBf16(
+    at::Tensor raw, at::Tensor canon, at::Tensor qNorm, at::Tensor kNorm,
+    at::Tensor cos, at::Tensor sin, at::Tensor v0, at::Tensor valueMix,
+    at::Tensor m1, at::Tensor m2, double eps, bool firstLayer)
+{
+    CheckPackedQkvArgumentsBf16(raw, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2);
+    TORCH_CHECK(raw.dim() == 3 && raw.size(2) == 1536,
+                "packed raw must be [B, T, 1536]");
+    const uint32_t batch = raw.size(0);
+    const uint32_t tokens = raw.size(1);
+    at::Tensor output = at::empty_like(raw);
+    LaunchPackedQkvPostFwdBf16(
+        raw.data_ptr(), canon.data_ptr(), qNorm.data_ptr(), kNorm.data_ptr(),
+        cos.data_ptr(), sin.data_ptr(), v0.data_ptr(), valueMix.data_ptr(),
+        m1.data_ptr(), m2.data_ptr(), output.data_ptr(), batch * tokens,
+        tokens, static_cast<float>(eps), firstLayer,
+        c10_npu::getCurrentNPUStream(raw.device().index()).stream());
+    return output;
+}
+
+std::vector<at::Tensor> PackedQkvPostBwdBf16(
+    at::Tensor raw, at::Tensor canon, at::Tensor qNorm, at::Tensor kNorm,
+    at::Tensor cos, at::Tensor sin, at::Tensor v0, at::Tensor valueMix,
+    at::Tensor m1, at::Tensor m2, at::Tensor gradOutput, double eps,
+    bool firstLayer)
+{
+    CheckPackedQkvArgumentsBf16(raw, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2);
+    CheckBfloat16(gradOutput, "grad_output");
+    TORCH_CHECK(raw.dim() == 3 && raw.size(2) == 1536,
+                "packed raw must be [B, T, 1536]");
+    TORCH_CHECK(gradOutput.sizes() == raw.sizes(),
+                "grad_output must have the same shape as raw");
+    const uint32_t batch = raw.size(0);
+    const uint32_t tokens = raw.size(1);
+    const uint32_t rows = batch * tokens;
+    const uint32_t blocks = HaidassBlockCount(rows);
+    at::Tensor dRaw = at::empty_like(raw);
+    at::Tensor dCanon = at::empty_like(canon);
+    at::Tensor dQNorm = at::empty_like(qNorm);
+    at::Tensor dKNorm = at::empty_like(kNorm);
+    at::Tensor dValueMix = at::empty_like(valueMix);
+    at::Tensor dV0 = at::empty_like(v0);
+    at::Tensor dCombined = at::empty_like(raw);
+    at::Tensor partials = at::empty({blocks, 5640}, canon.options());
+    LaunchPackedQkvPostBwdBf16(
+        raw.data_ptr(), canon.data_ptr(), qNorm.data_ptr(), kNorm.data_ptr(),
+        cos.data_ptr(), sin.data_ptr(), v0.data_ptr(), valueMix.data_ptr(),
+        m1.data_ptr(), m2.data_ptr(), gradOutput.data_ptr(), dRaw.data_ptr(),
+        dCanon.data_ptr(), dQNorm.data_ptr(), dKNorm.data_ptr(),
+        dValueMix.data_ptr(), dV0.data_ptr(), dCombined.data_ptr(),
+        partials.data_ptr(), rows, tokens, static_cast<float>(eps), firstLayer,
+        c10_npu::getCurrentNPUStream(raw.device().index()).stream());
+    return {dRaw, dCanon, dQNorm, dKNorm, dValueMix, dV0};
+}
+
 void CheckNgramArguments(
     const at::Tensor& tail, const at::Tensor& bounds, const at::Tensor& token,
     const at::Tensor& boundary, const at::Tensor& bigramKeys,
@@ -342,6 +426,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, module)
     module.def("haidass_residual_rms_norm_bf16_ascendc", &ResidualRmsNormBf16);
     module.def("haidass_packed_qkv_post_fwd_ascendc", &PackedQkvPostFwd);
     module.def("haidass_packed_qkv_post_bwd_ascendc", &PackedQkvPostBwd);
+    module.def("haidass_packed_qkv_post_fwd_bf16_ascendc", &PackedQkvPostFwdBf16);
+    module.def("haidass_packed_qkv_post_bwd_bf16_ascendc", &PackedQkvPostBwdBf16);
     module.def("haidass_ngram_lookup_ascendc", &NgramLookup);
     module.def("haidass_ngram_lookup_train_ascendc", &NgramLookupTrain);
 }
