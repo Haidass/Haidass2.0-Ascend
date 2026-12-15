@@ -18,15 +18,17 @@ Single-node multi-NPU training and inference optimization library for **Haidass 
 
 All kernels below are compiled natively with `ccec`/`bisheng` (`csrc/ascendc/haidass_kernels.cpp`) into `haidass_ascend_c.so` and live-verified on physical Atlas 800T A3 (`npu:0`, FP32 strict parity gates).
 
-### 1. Native Ascend C Kernel & Training Benchmarks ([PR #1 JSON](docs/ascendc_pr1_bench.json) · [PR #2/3 JSON](docs/ascendc_pr2_train_bench.json) · [PR #4 E2E Train JSON](docs/ascendc_pr4_train_e2e.json))
+### 1. Native Ascend C Kernel & Training Benchmarks ([PR #1 JSON](docs/ascendc_pr1_bench.json) · [PR #2/3/5a JSON](docs/ascendc_pr2_train_bench.json) · [PR #5a E2E Sweep JSON](docs/ascendc_pr5_train_e2e.json))
 
 | Kernel / Workload | Shape | PyTorch Eager | Native Ascend C | Speedup / Savings | Parity Gate |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **`haidass_ngram_lookup_ascendc`** (binary search + gather) | `B=256`, `210.9K` bigrams + `23.4K` trigrams | `414.31 µs` | **`25.93 µs`** | **`15.98×`** | `max_abs_diff = 0.0` (bit-exact) |
 | **`haidass_packed_qkv_post_ascendc`** (packed fwd micro) | `B=2, T=32` | `613.09 µs` | **`78.52 µs`** | **`7.81×`** | `max_abs_diff = 4.77e-7`, `v0_diff = 0.0` |
 | **`haidass_decode_qkv_post_ascendc`** (decode QKV micro) | `B=4, T=1` | `610.32 µs` | **`122.75 µs`** | **`4.97×`** | `max_abs_diff = 7.15e-7`, `v0_diff = 0.0` |
-| **Packed QKV-Post Fwd+Bwd (`HaidassPackedQKVPostFn`, 31 layers)** | `B=4, T=2048` (5 docs/seq, 48-block vectorized) | `138.16 ms` (`4.457 ms/L`) | **`110.47 ms`** (**`3.564 ms/L`**) | **`1.251×`** | **`grad_cosine = 1.0`**, `max_grad_diff = 1.43e-6` |
-| **End-to-End 1-Die Training (`train_ddp.py --use-ascendc`)** | Real `base` + `en_sft0` (`B=4, T=2048`, 31L) | `31,876 tok/s` (`18.49 GiB`) | **`33,265 tok/s`** (**`13.17 GiB`**) | **`+4.36%` tok/s · `-28.8%` HBM (`-5.32 GiB`)** | **`global_grad_cos = 0.999874`** (343/343 finite, `loss_diff = 2.2e-4`) |
+| **Packed QKV-Post Fwd+Bwd (multi-row UB tiled, 31 layers)** | `B=4, T=2048` (8-row fwd / 4-row bwd) | `139.63 ms` (`4.504 ms/L`) | **`102.31 ms`** (**`3.300 ms/L`**) | **`1.365×`** | **`grad_cosine = 1.0`**, `max_grad_diff = 1.72e-5` |
+| **End-to-End 1-Die Training (`micro=4`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `31,955 tok/s` (`18.49 GiB`) | **`34,040 tok/s`** (**`13.17 GiB`**) | **`+6.52%` tok/s · `-28.8%` HBM (`-5.32 GiB`)** | **`global_grad_cos = 0.999873`** (343/343 finite) |
+| **End-to-End 1-Die Training (`micro=6`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `36,239 tok/s` (`26.00 GiB`) | **`38,920 tok/s`** (**`17.98 GiB`**) | **`+7.40%` same-B · `-30.9%` HBM (`-8.02 GiB`)** | Lower HBM than eager `micro=4`, **`+22.1%` faster!** |
+| **End-to-End 1-Die Training (`micro=8`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `36,732 tok/s` (`33.76 GiB`) | **`40,200 tok/s`** (**`22.94 GiB`**) | **`+9.44%` same-B · `-32.0%` HBM (`-10.82 GiB`)** | **`+26.1%` (`1.261×`) vs baseline `micro=4`!** |
 
 ### 2. End-to-End Single-Die `ACLGraph` + Native Ascend C Decode & Stochastic GRPO Rollout ([PR #4 Bench JSON](docs/ascendc_pr4_bench.json))
 

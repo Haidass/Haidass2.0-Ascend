@@ -1,4 +1,4 @@
-# Haidass 2.0 Ascend C PR #1–#4 audit
+# Haidass 2.0 Ascend C PR #1–#5a audit
 
 ## Roofline and launch wall
 
@@ -10,7 +10,7 @@ The packed-training arithmetic target is **0.765 GFLOP/nonpad token**, including
 
 ## Native A3 UB-fusion design
 
-`csrc/ascendc/haidass_kernels.cpp` contains `__global__ __aicore__` kernels compiled for **Ascend910_9382 / dav-2201** by CANN 9.2.0-beta.2 Bisheng. Up to 48 vector blocks process independent token rows. Each row stages current QKV (6 KiB), two Canon history rows (12 KiB), Canon weights (18 KiB), Q/K norm weights (4 KiB), RoPE values, value state, and output in UB tensors. Constants are loaded once per block. Packed forward uses vector Canon combination, RMS reductions, normalization, and value mixing. Packed backward uses vector RMS/RoPE derivatives, parameter partials, recurrent raw gradients, and parameter reduction. Row-at-a-time DMA and scalar RoPE remain in the packed forward; multi-row UB tiling and double-buffered `TQue` staging are not implemented.
+`csrc/ascendc/haidass_kernels.cpp` contains `__global__ __aicore__` kernels compiled for **Ascend910_9382 / dav-2201** by CANN 9.2.0-beta.2 Bisheng. Up to 48 vector blocks process independent token rows. Constants are loaded once per block. Packed forward stages eight rows per tile with double-buffered `TQue` inputs and four-row output tiles. Packed backward stages four rows per tile with two-row output tiles, vector RMS/RoPE derivatives, parameter partials, recurrent raw gradients, and parameter reduction. Backward input tiles are staged serially, and explicit barriers order cross-tile Canon-history DMA against vector work. Scalar RoPE remains in both packed paths.
 
 - **Decode:** one launch per layer consumes `[B,1,1536]`, applies both boundary masks, performs Q/K RMSNorm and partial RoPE, mixes values with the layer-zero state, writes `[B,1,3,8,64]`, shifts the `[B,2,1536]` raw-history state in place, and updates layer-zero V in place. Static KV-cache append remains in the graph engine so K/V use the cache's BNSD strides.
 - **Packed forward/backward:** one forward launch per layer consumes `[B,T,1536]`, reads the preceding two raw rows with document masks, performs the same fused post-processing, and emits `[B,T,3,8,64]`. Layer zero materializes the required `[B,T,8,64]` value-residual source. The backward path computes combined-QKV gradients in parallel, applies the two recurrent taps without crossing masked document boundaries, reduces parameter gradients from per-block partials, and returns `d_raw`, `d_canon_w`, `d_q_norm_w`, `d_k_norm_w`, `d_value_mix`, and `d_v0`. `haidass_ascend/kernels/packed_qkv_autograd.py` also propagates gradients through the layer-zero value state.
@@ -24,7 +24,7 @@ The shared object requires **CANN 9.2.0-beta.2** and Python 3.12 on AArch64. A d
 
 ## Verification gates
 
-`haidass_ascend/bench/bench_ascendc.py` checks fused Q/K/V output plus decode history and V0 state against PyTorch (`max_abs_diff < 1e-4` for FP32), exact N-gram gathers, native/eager microseconds per call, **32/32 exact greedy tokens**, and decode-only tok/s and ms/step at B=1, 16, 100, and 256. Measurements are written to `docs/ascendc_pr1_bench.json`; compilation or host import alone does not mark that report verified. `haidass_ascend/bench/bench_train_kernel.py` checks forward, V0-state, and all six backward gradients on packed multi-document inputs, requires aggregate gradient cosine greater than 0.9999, and compares a 31-layer forward/backward stack with eager PyTorch in `docs/ascendc_pr2_train_bench.json`.
+`haidass_ascend/bench/bench_ascendc.py` checks fused Q/K/V output plus decode history and V0 state against PyTorch (`max_abs_diff < 1e-4` for FP32), exact N-gram gathers, native/eager microseconds per call, **32/32 exact greedy tokens**, and decode-only tok/s and ms/step at B=1, 16, 100, and 256. Measurements are written to `docs/ascendc_pr1_bench.json`; compilation or host import alone does not mark that report verified. `haidass_ascend/bench/bench_train_kernel.py` checks forward, V0-state, and all six backward gradients on packed multi-document inputs. Every gradient must have cosine at least 0.99999 and maximum absolute difference below 1e-4. The 31-layer forward/backward comparison with eager PyTorch in `docs/ascendc_pr2_train_bench.json` must beat PR #3; the 2.8 ms/layer and 1.6× eager stretch targets are recorded separately.
 
 ## PR #1–#3 measured results
 
@@ -94,6 +94,32 @@ JOB=pr4-native python -m haidass_ascend.train.train_ddp bench --use-ascendc \
 ```
 
 `--benchmark-steps` counts total steps including warmup; `12` therefore produces 2 warmups and 10 measured steps. Training `train` mode continues to require a passing parity report and uses `--use-ascendc` to select the native bridge.
+
+## PR #5a: multi-row UB training and larger micro-batches
+
+The packed forward uses eight-row double-buffered tiles. The packed backward uses four-row input tiles and two-row output tiles. The backward parity failure was isolated to cross-tile Canon history and multi-tile input-queue reuse. Explicit vector/DMA barriers around history loads and serialized backward tile-input staging resolved both failures. The final shared object is 974,984 bytes with SHA-256 `8456f565727b52305eba5b3a06a431237a457c36edaf65bbb86fbac19ad94b25`.
+
+All final PR #5a measurements ran in `tile-acc-910:cann9.2.0-beta.2` on physical Die 0 with `ASCEND_RT_VISIBLE_DEVICES` unset. At B=4, T=2048, both layer modes passed every one of the six gradient checks with cosine at least 0.99999 and maximum absolute difference below 1e-4. The largest gradient difference was **1.71661376953125e-5**, and aggregate gradient cosine was **1.0**.
+
+| 31-layer packed forward/backward | Stack time | Time/layer | Speedup vs eager |
+|---|---:|---:|---:|
+| Ascend C | 102.306406 ms | 3.300207 ms | 1.364795× |
+| PyTorch eager | 139.627286 ms | 4.504106 ms | 1.000000× |
+
+This beats PR #3's **110.474175 ms / 3.563683 ms per layer**. The 2.8 ms/layer and 1.6× eager stretch targets were not reached; `stretch_target_met: false` records that result in `docs/ascendc_pr2_train_bench.json` (`status: passed`, `verified: true`) under the PR #5a fallback gate.
+
+Real `base` + `en_sft0` parity passed with eager loss **1.4242438077926636**, Ascend C loss **1.424464225769043**, absolute loss difference **0.00022041797637939453** (`< 1e-3`), global gradient cosine **0.9998731017112732** (`>= 0.9998`), and **343/343 finite gradient tensors**. Each benchmark below used 2 warmups followed by 10 measured optimizer steps:
+
+| Micro | Implementation | Real tokens | tok/s | ms/step | Peak allocated GiB | Speedup vs same-micro eager |
+|---:|---|---:|---:|---:|---:|---:|
+| 4 | PyTorch eager | 81,846 | 31,954.837924 | 256.130230 | 18.488290 | 1.000000× |
+| 4 | Ascend C | 81,846 | 34,039.821752 | 240.441917 | 13.166743 | 1.065248× |
+| 6 | PyTorch eager | 122,805 | 36,238.990013 | 338.875338 | 25.999930 | 1.000000× |
+| 6 | Ascend C | 122,805 | 38,920.450287 | 315.528210 | 17.978690 | 1.073994× |
+| 8 | PyTorch eager | 163,715 | 36,731.890924 | 445.702619 | 33.757426 | 1.000000× |
+| 8 | Ascend C | 163,715 | 40,199.677642 | 407.254509 | 22.938643 | 1.094408× |
+
+All six configurations completed with matching real and assistant token counts and finite losses and gradients. Ascend C reduced peak allocated memory by **28.7833%**, **30.8510%**, and **32.0486%** at micro=4, 6, and 8. Its best result, micro=8, is **1.261114×** the PR #4 eager micro=4 reference of 31,876.323362 tok/s. Full per-module parity, raw timings, artifact identity, and gates are in `docs/ascendc_pr5_train_e2e.json` (`status: passed`, `verified: true`).
 
 ## PR #4 Track B: GRPO rollout usage
 

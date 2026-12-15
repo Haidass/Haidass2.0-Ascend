@@ -149,7 +149,11 @@ def verify_parity(device, batch, tokens, eps):
         }
         results[key]["passed"] = (
             output_diff < 1e-4 and state_diff < 1e-4
-            and max_gradient_diff < 2e-3 and grad_cosine > 0.9999
+            and max_gradient_diff < 1e-4 and grad_cosine >= 0.99999
+            and all(
+                gradient["max_abs_diff"] < 1e-4 and gradient["cosine"] >= 0.99999
+                for gradient in gradients.values()
+            )
         )
         print("PARITY", key, json.dumps(results[key]), flush=True)
         del native_outputs, expected_outputs, native_gradients, expected_gradients
@@ -213,6 +217,11 @@ def benchmark_stack(device, batch, tokens, layers, warmups, iterations, eps):
         "ascendc_ms_per_layer": ascendc_ms / layers,
         "pytorch_eager_ms_per_layer": eager_ms / layers,
         "speedup": eager_ms / ascendc_ms,
+        "pr3_ms_per_layer": 3.5636830800813772,
+        "target_ms_per_layer": 2.8,
+        "target_eager_speedup": 1.6,
+        "beats_pr3": ascendc_ms / layers < 3.5636830800813772,
+        "stretch_target_met": ascendc_ms / layers < 2.8 and eager_ms / ascendc_ms >= 1.6,
     }
 
 
@@ -256,6 +265,8 @@ def main():
                 args.warmups, args.iterations, args.eps,
             )
             print("BENCHMARK", json.dumps(report["benchmark"]), flush=True)
+            if not report["benchmark"]["beats_pr3"]:
+                raise AssertionError("training kernel did not beat PR #3")
         report["status"] = "passed"
         report["verified"] = True
     except Exception as error:

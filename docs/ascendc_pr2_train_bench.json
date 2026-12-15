@@ -7,8 +7,8 @@
   "artifacts": [
     {
       "path": "/workspace/haidass_ascend_c.cpython-312-aarch64-linux-gnu.so",
-      "bytes": 954192,
-      "sha256": "0a02c8a13c7bd9aaf5fe73aa753d0bfec31c231d096b6a95aaeb7d51927e2e3a"
+      "bytes": 974984,
+      "sha256": "8456f565727b52305eba5b3a06a431237a457c36edaf65bbb86fbac19ad94b25"
     }
   ],
   "parity": {
@@ -22,9 +22,9 @@
         5
       ],
       "norm_weight_values": 64,
-      "max_abs_diff": 9.5367431640625e-07,
+      "max_abs_diff": 1.1920928955078125e-06,
       "v0_max_abs_diff": 0.0,
-      "grad_max_abs_diff": 2.288818359375e-05,
+      "grad_max_abs_diff": 1.71661376953125e-05,
       "grad_cosine": 1.0,
       "gradients": {
         "d_raw": {
@@ -32,16 +32,16 @@
           "cosine": 1.0000001192092896
         },
         "d_canon_w": {
-          "max_abs_diff": 9.5367431640625e-06,
+          "max_abs_diff": 1.52587890625e-05,
           "cosine": 0.9999999403953552
         },
         "d_q_norm_w": {
-          "max_abs_diff": 2.288818359375e-05,
-          "cosine": 0.9999999403953552
+          "max_abs_diff": 1.52587890625e-05,
+          "cosine": 1.0
         },
         "d_k_norm_w": {
-          "max_abs_diff": 1.9073486328125e-05,
-          "cosine": 1.0
+          "max_abs_diff": 1.71661376953125e-05,
+          "cosine": 1.0000001192092896
         },
         "d_value_mix": {
           "max_abs_diff": 0.0,
@@ -64,30 +64,30 @@
         5
       ],
       "norm_weight_values": 64,
-      "max_abs_diff": 9.5367431640625e-07,
+      "max_abs_diff": 1.1920928955078125e-06,
       "v0_max_abs_diff": 0.0,
-      "grad_max_abs_diff": 2.288818359375e-05,
+      "grad_max_abs_diff": 1.71661376953125e-05,
       "grad_cosine": 1.0,
       "gradients": {
         "d_raw": {
           "max_abs_diff": 1.430511474609375e-06,
-          "cosine": 1.0000001192092896
+          "cosine": 1.0
         },
         "d_canon_w": {
-          "max_abs_diff": 9.5367431640625e-06,
+          "max_abs_diff": 1.52587890625e-05,
           "cosine": 1.0000001192092896
         },
         "d_q_norm_w": {
-          "max_abs_diff": 2.288818359375e-05,
-          "cosine": 0.9999999403953552
+          "max_abs_diff": 1.52587890625e-05,
+          "cosine": 1.0
         },
         "d_k_norm_w": {
-          "max_abs_diff": 1.9073486328125e-05,
-          "cosine": 1.0
+          "max_abs_diff": 1.71661376953125e-05,
+          "cosine": 1.0000001192092896
         },
         "d_value_mix": {
-          "max_abs_diff": 8.58306884765625e-06,
-          "cosine": 1.0
+          "max_abs_diff": 7.62939453125e-06,
+          "cosine": 0.9999999403953552
         },
         "d_v0": {
           "max_abs_diff": 0.0,
@@ -103,11 +103,16 @@
     "layers": 31,
     "warmups": 1,
     "iterations": 2,
-    "ascendc_ms_per_call": 110.4741754825227,
-    "pytorch_eager_ms_per_call": 138.1645544897765,
-    "ascendc_ms_per_layer": 3.5636830800813772,
-    "pytorch_eager_ms_per_layer": 4.456921112573435,
-    "speedup": 1.2506502437000264
+    "ascendc_ms_per_call": 102.3064055480063,
+    "pytorch_eager_ms_per_call": 139.62728600017726,
+    "ascendc_ms_per_layer": 3.300206630580848,
+    "pytorch_eager_ms_per_layer": 4.504106000005718,
+    "speedup": 1.3647951489670753,
+    "pr3_ms_per_layer": 3.5636830800813772,
+    "target_ms_per_layer": 2.8,
+    "target_eager_speedup": 1.6,
+    "beats_pr3": true,
+    "stretch_target_met": false
   },
   "verified": true
 }

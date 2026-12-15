@@ -12,7 +12,7 @@ class HaidassPackedQKVPostFn(torch.autograd.Function):
             None if v0 is None else v0.dtype,
         )
         raw = _dense(raw).float()
-        canon = _dense(canon).float()
+        canon = _dense(canon).float().t().contiguous()
         q_norm = _dense(q_norm).float()
         k_norm = _dense(k_norm).float()
         ctx.shared_q_norm = q_norm.numel() == 64
@@ -65,7 +65,7 @@ class HaidassPackedQKVPostFn(torch.autograd.Function):
         d_raw, d_canon, d_q_norm, d_k_norm, d_value_mix, d_v0 = gradients
         raw_dtype, canon_dtype, q_dtype, k_dtype, mix_dtype, v0_dtype = ctx.input_dtypes
         d_raw = d_raw.to(raw_dtype)
-        d_canon = d_canon.to(canon_dtype)
+        d_canon = d_canon.to(canon_dtype).t().contiguous()
         d_q_norm = d_q_norm.to(q_dtype)
         d_k_norm = d_k_norm.to(k_dtype)
         d_value_mix = d_value_mix.to(mix_dtype)
