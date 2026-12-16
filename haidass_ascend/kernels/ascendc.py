@@ -132,13 +132,13 @@ def haidass_packed_qkv_post_fwd_ascendc(
 
 def haidass_packed_qkv_post_bwd_ascendc(
     raw, canon, q_norm, k_norm, cos, sin, v0, value_mix, m1, m2,
-    grad_output, eps, first_layer,
+    grad_q, grad_k, grad_v, eps, first_layer,
 ):
     gradients = _extension().haidass_packed_qkv_post_bwd_ascendc(
         _dense(raw), _dense(canon).t().contiguous(), _dense(q_norm), _dense(k_norm),
         _dense(cos).view(-1, 16), _dense(sin).view(-1, 16), _dense(v0),
         _dense(value_mix), _dense(m1).view(-1), _dense(m2).view(-1),
-        _dense(grad_output), float(eps), bool(first_layer),
+        _dense(grad_q), _dense(grad_k), _dense(grad_v), float(eps), bool(first_layer),
     )
     return (gradients[0], gradients[1].t().contiguous(), *gradients[2:])
 
@@ -159,13 +159,13 @@ def haidass_packed_qkv_post_fwd_bf16_ascendc(
 
 def haidass_packed_qkv_post_bwd_bf16_ascendc(
     raw, canon, q_norm, k_norm, cos, sin, v0, value_mix, m1, m2,
-    grad_output, eps, first_layer,
+    grad_q, grad_k, grad_v, eps, first_layer,
 ):
     gradients = _extension().haidass_packed_qkv_post_bwd_bf16_ascendc(
         _dense(raw), _dense(canon).t().contiguous(), _dense(q_norm), _dense(k_norm),
         _dense(cos).view(-1, 16), _dense(sin).view(-1, 16), _dense(v0),
         _dense(value_mix), _dense(m1).view(-1), _dense(m2).view(-1),
-        _dense(grad_output), float(eps), bool(first_layer),
+        _dense(grad_q), _dense(grad_k), _dense(grad_v), float(eps), bool(first_layer),
     )
     return (gradients[0], gradients[1].t().contiguous(), *gradients[2:])
 

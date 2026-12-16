@@ -265,7 +265,7 @@ std::vector<at::Tensor> ResidualRmsNormBf16(
     return {sum, norm};
 }
 
-at::Tensor PackedQkvPostFwd(
+std::vector<at::Tensor> PackedQkvPostFwd(
     at::Tensor raw, at::Tensor canon, at::Tensor qNorm, at::Tensor kNorm,
     at::Tensor cos, at::Tensor sin, at::Tensor v0, at::Tensor valueMix,
     at::Tensor m1, at::Tensor m2, double eps, bool firstLayer)
@@ -275,28 +275,34 @@ at::Tensor PackedQkvPostFwd(
                 "packed raw must be [B, T, 1536]");
     const uint32_t batch = raw.size(0);
     const uint32_t tokens = raw.size(1);
-    at::Tensor output = at::empty_like(raw);
+    const uint32_t rows = batch * tokens;
+    at::Tensor qOutput = at::empty({rows, 8, 64}, raw.options());
+    at::Tensor kOutput = at::empty({rows, 8, 64}, raw.options());
+    at::Tensor vOutput = at::empty({rows, 8, 64}, raw.options());
     LaunchPackedQkvPostFwd(
         raw.data_ptr(), canon.data_ptr(), qNorm.data_ptr(), kNorm.data_ptr(),
         cos.data_ptr(), sin.data_ptr(), v0.data_ptr(), valueMix.data_ptr(),
-        m1.data_ptr(), m2.data_ptr(), output.data_ptr(), batch * tokens,
-        tokens, static_cast<float>(eps), firstLayer,
+        m1.data_ptr(), m2.data_ptr(), qOutput.data_ptr(), kOutput.data_ptr(),
+        vOutput.data_ptr(), rows, tokens, static_cast<float>(eps), firstLayer,
         c10_npu::getCurrentNPUStream(raw.device().index()).stream());
-    return output;
+    return {qOutput, kOutput, vOutput};
 }
 
 std::vector<at::Tensor> PackedQkvPostBwd(
     at::Tensor raw, at::Tensor canon, at::Tensor qNorm, at::Tensor kNorm,
     at::Tensor cos, at::Tensor sin, at::Tensor v0, at::Tensor valueMix,
-    at::Tensor m1, at::Tensor m2, at::Tensor gradOutput, double eps,
-    bool firstLayer)
+    at::Tensor m1, at::Tensor m2, at::Tensor gradQ, at::Tensor gradK,
+    at::Tensor gradV, double eps, bool firstLayer)
 {
     CheckQkvArguments(raw, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2);
-    CheckFloat(gradOutput, "grad_output");
+    CheckFloat(gradQ, "grad_q");
+    CheckFloat(gradK, "grad_k");
+    CheckFloat(gradV, "grad_v");
     TORCH_CHECK(raw.dim() == 3 && raw.size(2) == 1536,
                 "packed raw must be [B, T, 1536]");
-    TORCH_CHECK(gradOutput.sizes() == raw.sizes(),
-                "grad_output must have the same shape as raw");
+    TORCH_CHECK(gradQ.numel() == raw.numel() / 3 && gradK.sizes() == gradQ.sizes() &&
+                gradV.sizes() == gradQ.sizes(),
+                "separate Q/K/V gradients must each contain raw.numel() / 3 values");
     const uint32_t batch = raw.size(0);
     const uint32_t tokens = raw.size(1);
     const uint32_t rows = batch * tokens;
@@ -312,7 +318,8 @@ std::vector<at::Tensor> PackedQkvPostBwd(
     LaunchPackedQkvPostBwd(
         raw.data_ptr(), canon.data_ptr(), qNorm.data_ptr(), kNorm.data_ptr(),
         cos.data_ptr(), sin.data_ptr(), v0.data_ptr(), valueMix.data_ptr(),
-        m1.data_ptr(), m2.data_ptr(), gradOutput.data_ptr(), dRaw.data_ptr(),
+        m1.data_ptr(), m2.data_ptr(), gradQ.data_ptr(), gradK.data_ptr(), gradV.data_ptr(),
+        dRaw.data_ptr(),
         dCanon.data_ptr(), dQNorm.data_ptr(), dKNorm.data_ptr(),
         dValueMix.data_ptr(), dV0.data_ptr(), dCombined.data_ptr(),
         partials.data_ptr(), rows, tokens, static_cast<float>(eps), firstLayer,
@@ -320,7 +327,7 @@ std::vector<at::Tensor> PackedQkvPostBwd(
     return {dRaw, dCanon, dQNorm, dKNorm, dValueMix, dV0};
 }
 
-at::Tensor PackedQkvPostFwdBf16(
+std::vector<at::Tensor> PackedQkvPostFwdBf16(
     at::Tensor raw, at::Tensor canon, at::Tensor qNorm, at::Tensor kNorm,
     at::Tensor cos, at::Tensor sin, at::Tensor v0, at::Tensor valueMix,
     at::Tensor m1, at::Tensor m2, double eps, bool firstLayer)
@@ -330,28 +337,34 @@ at::Tensor PackedQkvPostFwdBf16(
                 "packed raw must be [B, T, 1536]");
     const uint32_t batch = raw.size(0);
     const uint32_t tokens = raw.size(1);
-    at::Tensor output = at::empty_like(raw);
+    const uint32_t rows = batch * tokens;
+    at::Tensor qOutput = at::empty({rows, 8, 64}, raw.options());
+    at::Tensor kOutput = at::empty({rows, 8, 64}, raw.options());
+    at::Tensor vOutput = at::empty({rows, 8, 64}, raw.options());
     LaunchPackedQkvPostFwdBf16(
         raw.data_ptr(), canon.data_ptr(), qNorm.data_ptr(), kNorm.data_ptr(),
         cos.data_ptr(), sin.data_ptr(), v0.data_ptr(), valueMix.data_ptr(),
-        m1.data_ptr(), m2.data_ptr(), output.data_ptr(), batch * tokens,
-        tokens, static_cast<float>(eps), firstLayer,
+        m1.data_ptr(), m2.data_ptr(), qOutput.data_ptr(), kOutput.data_ptr(),
+        vOutput.data_ptr(), rows, tokens, static_cast<float>(eps), firstLayer,
         c10_npu::getCurrentNPUStream(raw.device().index()).stream());
-    return output;
+    return {qOutput, kOutput, vOutput};
 }
 
 std::vector<at::Tensor> PackedQkvPostBwdBf16(
     at::Tensor raw, at::Tensor canon, at::Tensor qNorm, at::Tensor kNorm,
     at::Tensor cos, at::Tensor sin, at::Tensor v0, at::Tensor valueMix,
-    at::Tensor m1, at::Tensor m2, at::Tensor gradOutput, double eps,
-    bool firstLayer)
+    at::Tensor m1, at::Tensor m2, at::Tensor gradQ, at::Tensor gradK,
+    at::Tensor gradV, double eps, bool firstLayer)
 {
     CheckPackedQkvArgumentsBf16(raw, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2);
-    CheckBfloat16(gradOutput, "grad_output");
+    CheckBfloat16(gradQ, "grad_q");
+    CheckBfloat16(gradK, "grad_k");
+    CheckBfloat16(gradV, "grad_v");
     TORCH_CHECK(raw.dim() == 3 && raw.size(2) == 1536,
                 "packed raw must be [B, T, 1536]");
-    TORCH_CHECK(gradOutput.sizes() == raw.sizes(),
-                "grad_output must have the same shape as raw");
+    TORCH_CHECK(gradQ.numel() == raw.numel() / 3 && gradK.sizes() == gradQ.sizes() &&
+                gradV.sizes() == gradQ.sizes(),
+                "separate Q/K/V gradients must each contain raw.numel() / 3 values");
     const uint32_t batch = raw.size(0);
     const uint32_t tokens = raw.size(1);
     const uint32_t rows = batch * tokens;
@@ -367,7 +380,8 @@ std::vector<at::Tensor> PackedQkvPostBwdBf16(
     LaunchPackedQkvPostBwdBf16(
         raw.data_ptr(), canon.data_ptr(), qNorm.data_ptr(), kNorm.data_ptr(),
         cos.data_ptr(), sin.data_ptr(), v0.data_ptr(), valueMix.data_ptr(),
-        m1.data_ptr(), m2.data_ptr(), gradOutput.data_ptr(), dRaw.data_ptr(),
+        m1.data_ptr(), m2.data_ptr(), gradQ.data_ptr(), gradK.data_ptr(), gradV.data_ptr(),
+        dRaw.data_ptr(),
         dCanon.data_ptr(), dQNorm.data_ptr(), dKNorm.data_ptr(),
         dValueMix.data_ptr(), dV0.data_ptr(), dCombined.data_ptr(),
         partials.data_ptr(), rows, tokens, static_cast<float>(eps), firstLayer,

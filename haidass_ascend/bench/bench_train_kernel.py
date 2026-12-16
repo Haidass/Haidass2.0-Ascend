@@ -36,8 +36,7 @@ def _reference(raw, canon, q_weight, k_weight, cos, sin, v0, value_mix,
     state = v if first_layer else v0
     if not first_layer:
         v = value_mix[0] * v + value_mix[1] * v0
-    output = torch.stack((q, k, v), dim=-3).reshape_as(raw)
-    return output, state
+    return q.reshape(-1, 8, 64), k.reshape(-1, 8, 64), v.reshape(-1, 8, 64), state
 
 
 def _inputs(batch, tokens, device):
@@ -99,15 +98,17 @@ def _parity_case(inputs, first_layer, eps, native):
     )
     m1, m2, grad_output, grad_state = inputs[8:]
     function = packed_qkv_post if native else _reference
-    output, state = function(
+    q, k, v, state = function(
         raw, canon, q_weight, k_weight, cos, sin, v0, value_mix,
         m1, m2, eps, first_layer,
     )
     parameters = (raw, canon, q_weight, k_weight, value_mix, v0)
+    grad_q, grad_k, grad_v = grad_output.view(-1, 3, 8, 64).unbind(1)
     gradients = torch.autograd.grad(
-        (output, state), parameters, (grad_output, grad_state), allow_unused=True
+        (q, k, v, state), parameters,
+        (grad_q, grad_k, grad_v, grad_state), allow_unused=True,
     )
-    return (output, state), gradients
+    return (q, k, v, state), gradients
 
 
 def verify_parity(device, batch, tokens, eps):
@@ -117,8 +118,11 @@ def verify_parity(device, batch, tokens, eps):
     for first_layer in (True, False):
         native_outputs, native_gradients = _parity_case(inputs, first_layer, eps, True)
         expected_outputs, expected_gradients = _parity_case(inputs, first_layer, eps, False)
-        output_diff = (native_outputs[0] - expected_outputs[0]).abs().max().item()
-        state_diff = (native_outputs[1] - expected_outputs[1]).abs().max().item()
+        output_diff = max(
+            (native - expected).abs().max().item()
+            for native, expected in zip(native_outputs[:3], expected_outputs[:3])
+        )
+        state_diff = (native_outputs[3] - expected_outputs[3]).abs().max().item()
         gradients = {}
         native_flat = []
         expected_flat = []
@@ -187,11 +191,12 @@ def benchmark_stack(device, batch, tokens, layers, warmups, iterations, eps):
             if not first_layer:
                 v0_input = v0
             function = packed_qkv_post if native else _reference
-            output, v0 = function(
+            q, k, v, v0 = function(
                 raw, canon, q_weight, k_weight, inputs[4], inputs[5], v0_input,
                 value_mix, inputs[8], inputs[9], eps, first_layer,
             )
-            losses.append((output * grad_output).sum())
+            grad_q, grad_k, grad_v = grad_output.view(-1, 3, 8, 64).unbind(1)
+            losses.extend(((q * grad_q).sum(), (k * grad_k).sum(), (v * grad_v).sum()))
         torch.autograd.backward(losses)
 
     def timing(native):

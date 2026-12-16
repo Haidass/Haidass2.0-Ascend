@@ -32,23 +32,27 @@ extern "C" __global__ __aicore__ void haidass_residual_rms_norm_bf16_kernel(
 extern "C" __global__ __aicore__ void haidass_packed_qkv_post_fwd_kernel(
     GM_ADDR raw, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm, GM_ADDR cos,
     GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
-    GM_ADDR output, uint32_t rows, uint32_t tokens, float eps, uint32_t firstLayer);
+    GM_ADDR qOutput, GM_ADDR kOutput, GM_ADDR vOutput,
+    uint32_t rows, uint32_t tokens, float eps, uint32_t firstLayer);
 
 extern "C" __global__ __aicore__ void haidass_packed_qkv_post_fwd_bf16_kernel(
     GM_ADDR raw, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm, GM_ADDR cos,
     GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
-    GM_ADDR output, uint32_t rows, uint32_t tokens, float eps, uint32_t firstLayer);
+    GM_ADDR qOutput, GM_ADDR kOutput, GM_ADDR vOutput,
+    uint32_t rows, uint32_t tokens, float eps, uint32_t firstLayer);
 
 extern "C" __global__ __aicore__ void haidass_packed_qkv_post_bwd_kernel(
     GM_ADDR raw, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm, GM_ADDR cos,
     GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
-    GM_ADDR gradOutput, GM_ADDR dCombined, GM_ADDR dV0, GM_ADDR partials,
+    GM_ADDR gradQ, GM_ADDR gradK, GM_ADDR gradV,
+    GM_ADDR dCombined, GM_ADDR dV0, GM_ADDR partials,
     uint32_t rows, uint32_t tokens, float eps, uint32_t firstLayer);
 
 extern "C" __global__ __aicore__ void haidass_packed_qkv_post_bwd_bf16_kernel(
     GM_ADDR raw, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm, GM_ADDR cos,
     GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
-    GM_ADDR gradOutput, GM_ADDR dCombined, GM_ADDR dV0, GM_ADDR partials,
+    GM_ADDR gradQ, GM_ADDR gradK, GM_ADDR gradV,
+    GM_ADDR dCombined, GM_ADDR dV0, GM_ADDR partials,
     uint32_t rows, uint32_t tokens, float eps, uint32_t firstLayer);
 
 extern "C" __global__ __aicore__ void haidass_packed_qkv_post_raw_bwd_kernel(
@@ -141,29 +145,34 @@ void LaunchResidualRmsNormBf16(
 
 void LaunchPackedQkvPostFwd(
     void* raw, void* canon, void* qNorm, void* kNorm, void* cos, void* sin,
-    void* v0, void* valueMix, void* m1, void* m2, void* output, uint32_t rows,
+    void* v0, void* valueMix, void* m1, void* m2,
+    void* qOutput, void* kOutput, void* vOutput, uint32_t rows,
     uint32_t tokens, float eps, uint32_t firstLayer, aclrtStream stream)
 {
     haidass_packed_qkv_post_fwd_kernel<<<HaidassBlockCount(rows), nullptr, stream>>>(
         (GM_ADDR)raw, (GM_ADDR)canon, (GM_ADDR)qNorm, (GM_ADDR)kNorm,
         (GM_ADDR)cos, (GM_ADDR)sin, (GM_ADDR)v0, (GM_ADDR)valueMix,
-        (GM_ADDR)m1, (GM_ADDR)m2, (GM_ADDR)output, rows, tokens, eps, firstLayer);
+        (GM_ADDR)m1, (GM_ADDR)m2, (GM_ADDR)qOutput, (GM_ADDR)kOutput,
+        (GM_ADDR)vOutput, rows, tokens, eps, firstLayer);
 }
 
 void LaunchPackedQkvPostFwdBf16(
     void* raw, void* canon, void* qNorm, void* kNorm, void* cos, void* sin,
-    void* v0, void* valueMix, void* m1, void* m2, void* output, uint32_t rows,
+    void* v0, void* valueMix, void* m1, void* m2,
+    void* qOutput, void* kOutput, void* vOutput, uint32_t rows,
     uint32_t tokens, float eps, uint32_t firstLayer, aclrtStream stream)
 {
     haidass_packed_qkv_post_fwd_bf16_kernel<<<HaidassBlockCount(rows), nullptr, stream>>>(
         (GM_ADDR)raw, (GM_ADDR)canon, (GM_ADDR)qNorm, (GM_ADDR)kNorm,
         (GM_ADDR)cos, (GM_ADDR)sin, (GM_ADDR)v0, (GM_ADDR)valueMix,
-        (GM_ADDR)m1, (GM_ADDR)m2, (GM_ADDR)output, rows, tokens, eps, firstLayer);
+        (GM_ADDR)m1, (GM_ADDR)m2, (GM_ADDR)qOutput, (GM_ADDR)kOutput,
+        (GM_ADDR)vOutput, rows, tokens, eps, firstLayer);
 }
 
 void LaunchPackedQkvPostBwd(
     void* raw, void* canon, void* qNorm, void* kNorm, void* cos, void* sin,
-    void* v0, void* valueMix, void* m1, void* m2, void* gradOutput,
+    void* v0, void* valueMix, void* m1, void* m2,
+    void* gradQ, void* gradK, void* gradV,
     void* dRaw, void* dCanon, void* dQNorm, void* dKNorm, void* dValueMix,
     void* dV0, void* dCombined, void* partials, uint32_t rows, uint32_t tokens,
     float eps, uint32_t firstLayer, aclrtStream stream)
@@ -172,8 +181,9 @@ void LaunchPackedQkvPostBwd(
     haidass_packed_qkv_post_bwd_kernel<<<blocks, nullptr, stream>>>(
         (GM_ADDR)raw, (GM_ADDR)canon, (GM_ADDR)qNorm, (GM_ADDR)kNorm,
         (GM_ADDR)cos, (GM_ADDR)sin, (GM_ADDR)v0, (GM_ADDR)valueMix,
-        (GM_ADDR)m1, (GM_ADDR)m2, (GM_ADDR)gradOutput, (GM_ADDR)dCombined,
-        (GM_ADDR)dV0, (GM_ADDR)partials, rows, tokens, eps, firstLayer);
+        (GM_ADDR)m1, (GM_ADDR)m2, (GM_ADDR)gradQ, (GM_ADDR)gradK, (GM_ADDR)gradV,
+        (GM_ADDR)dCombined, (GM_ADDR)dV0, (GM_ADDR)partials,
+        rows, tokens, eps, firstLayer);
     haidass_packed_qkv_post_raw_bwd_kernel<<<blocks, nullptr, stream>>>(
         (GM_ADDR)canon, (GM_ADDR)m1, (GM_ADDR)m2, (GM_ADDR)dCombined,
         (GM_ADDR)dRaw, rows, tokens);
@@ -184,7 +194,8 @@ void LaunchPackedQkvPostBwd(
 
 void LaunchPackedQkvPostBwdBf16(
     void* raw, void* canon, void* qNorm, void* kNorm, void* cos, void* sin,
-    void* v0, void* valueMix, void* m1, void* m2, void* gradOutput,
+    void* v0, void* valueMix, void* m1, void* m2,
+    void* gradQ, void* gradK, void* gradV,
     void* dRaw, void* dCanon, void* dQNorm, void* dKNorm, void* dValueMix,
     void* dV0, void* dCombined, void* partials, uint32_t rows, uint32_t tokens,
     float eps, uint32_t firstLayer, aclrtStream stream)
@@ -193,8 +204,9 @@ void LaunchPackedQkvPostBwdBf16(
     haidass_packed_qkv_post_bwd_bf16_kernel<<<blocks, nullptr, stream>>>(
         (GM_ADDR)raw, (GM_ADDR)canon, (GM_ADDR)qNorm, (GM_ADDR)kNorm,
         (GM_ADDR)cos, (GM_ADDR)sin, (GM_ADDR)v0, (GM_ADDR)valueMix,
-        (GM_ADDR)m1, (GM_ADDR)m2, (GM_ADDR)gradOutput, (GM_ADDR)dCombined,
-        (GM_ADDR)dV0, (GM_ADDR)partials, rows, tokens, eps, firstLayer);
+        (GM_ADDR)m1, (GM_ADDR)m2, (GM_ADDR)gradQ, (GM_ADDR)gradK, (GM_ADDR)gradV,
+        (GM_ADDR)dCombined, (GM_ADDR)dV0, (GM_ADDR)partials,
+        rows, tokens, eps, firstLayer);
     haidass_packed_qkv_post_raw_bwd_bf16_kernel<<<blocks, nullptr, stream>>>(
         (GM_ADDR)canon, (GM_ADDR)m1, (GM_ADDR)m2, (GM_ADDR)dCombined,
         (GM_ADDR)dRaw, rows, tokens);

@@ -41,7 +41,7 @@ class HaidassPackedQKVPostFn(torch.autograd.Function):
             _extension().haidass_packed_qkv_post_fwd_bf16_ascendc
             if ctx.native_bf16 else _extension().haidass_packed_qkv_post_fwd_ascendc
         )
-        output = forward(
+        q, k, v = forward(
             raw, canon, q_norm, k_norm, cos, sin, state, value_mix,
             m1, m2, float(eps), bool(first_layer),
         )
@@ -51,29 +51,33 @@ class HaidassPackedQKVPostFn(torch.autograd.Function):
         ctx.eps = float(eps)
         ctx.first_layer = bool(first_layer)
         ctx.set_materialize_grads(False)
-        return output, state
+        return q, k, v, state
 
     @staticmethod
-    def backward(ctx, grad_output, grad_state):
+    def backward(ctx, grad_q, grad_k, grad_v, grad_state):
         raw, canon, q_norm, k_norm, cos, sin, state, value_mix, m1, m2 = (
             ctx.saved_tensors
         )
-        if grad_output is None:
-            grad_output = torch.zeros_like(raw)
+
+        def prepare(grad):
+            if grad is None:
+                return torch.zeros(
+                    (raw.numel() // 1536, 8, 64), dtype=raw.dtype, device=raw.device
+                )
+            return _dense(grad).to(raw.dtype) if ctx.native_bf16 else _dense(grad).float()
+
+        grad_q = prepare(grad_q)
+        grad_k = prepare(grad_k)
+        grad_v = prepare(grad_v)
         if ctx.first_layer and grad_state is not None:
-            grad_output = grad_output.clone()
-            grad_output[..., 1024:].add_(grad_state.view_as(grad_output[..., 1024:]))
+            grad_v = grad_v + grad_state.view(-1, 8, 64).to(grad_v.dtype)
         backward = (
             _extension().haidass_packed_qkv_post_bwd_bf16_ascendc
             if ctx.native_bf16 else _extension().haidass_packed_qkv_post_bwd_ascendc
         )
-        grad_output = (
-            _dense(grad_output).to(raw.dtype)
-            if ctx.native_bf16 else _dense(grad_output).float()
-        )
         gradients = backward(
             raw, canon, q_norm, k_norm, cos, sin, state, value_mix, m1, m2,
-            grad_output, ctx.eps, ctx.first_layer,
+            grad_q, grad_k, grad_v, ctx.eps, ctx.first_layer,
         )
         d_raw, d_canon, d_q_norm, d_k_norm, d_value_mix, d_v0 = gradients
         raw_dtype, canon_dtype, q_dtype, k_dtype, mix_dtype, v0_dtype = ctx.input_dtypes

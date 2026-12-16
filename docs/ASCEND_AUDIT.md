@@ -384,3 +384,20 @@ Track A's live six-die HCCL DDP comparison is recorded in `/mnt/data1/mzy/haidas
 | Ascend C native BF16 | 8 | 2,877,345 | 1,979,441 | 11.394777448032983 | 252,514.36573662088 | 42,085.727622770144 | 173,714.75739894333 | 379.8259149344328 | 16.1176495552063 |
 
 Ascend C delivered **1.4044330126846478×** throughput, a **40.44330126846478%** increase over eager, while reducing peak HBM by **1.6832046508789062 GiB (9.455752130723615%)**. The native result is **252,514.36573662088 tok/s = 42,085.727622770144 tok/s/die** at **16.1176495552063 GiB**, versus eager **179,798.08467612587 tok/s** at **17.800854206085205 GiB**.
+
+## PR #11: zero-copy TND `packed_qkv_post` + 2× BF16 backward tile + `NpuFusedAdamW`
+
+PR #11 upgrades `PackedQkvForwardKernel` and `PackedQkvBackwardTiledKernel` to write/read three separate contiguous `[B*T, 8, 64]` TND tensors `(Q, K, V)` directly (eliminating 186 `.unbind(2).contiguous()` copies per step), doubles the BF16 backward tile (`TILE_ROWS = 4`), and enables `torch_npu.optim.NpuFusedAdamW` (`--fused-adamw`). The final shared object is **1,141,704 bytes** with SHA-256 `cab8aa6baf433fba329a4a6e430b6f8c759ec740efb03840d042ee05fdeade93`. All 11/11 acceptance gates passed on physical Die 0 (`docs/ascendc_pr11_packed_qkv_opt.json`, `status: passed`, `verified: true`, `0` CANN `507035` errors, `0` `extra-info/` directories):
+
+- **FP32 kernel & 5× stress parity**: `0/5` failures, `max_abs_diff = 1.430511e-6`, `v0_diff = 0.0`, `grad_cosine = 1.0`, `max_grad_diff = 5.722046e-5`.
+- **Real-data trainable N-gram parity (`micro=8`, `ngram_lr_scale=0.1`)**: eager loss `1.492292` vs Ascend C `1.492487` (`abs_diff = 1.944e-4`), **`global_grad_cosine = 0.999885`**, **`ngram_table_grad_cosine = 0.999905`**, **344/344** finite gradients.
+- **NPU hardware event profile (`micro=8` vs PR #9a)**: `packed_qkv_post` backward **`90.92 ms → 83.44 ms` (`-7.48 ms / -8.23%`)**, `adamw` **`14.44 ms → 11.22 ms` (`-3.21 ms / -22.24%`)**, total step **`392.71 ms → 385.15 ms`**.
+- **1-die trainable-N-gram end-to-end throughput (`ngram_lr_scale=0.1`, `--use-ascendc --fused-adamw`, 2 warmup + 10 measured steps)**:
+
+| Micro | Tokens/sec (PR #11) | Assistant tok/s | ms/step | Peak HBM GiB | vs Eager `micro=4` (`31,876 tok/s`) |
+|---:|---:|---:|---:|---:|---:|
+| 4 | **37,959.27** | 31,263.55 | 215.62 | **9.94** | **+19.1%** (`-46.2%` HBM) |
+| 8 | **42,505.53** | 35,507.95 | 385.16 | **17.02** | **+33.3%** (`-7.9%` HBM) |
+| 16 | **44,748.80** | 36,941.68 | 731.88 | **30.40** | **+40.4% (`1.404×` single-die!)** |
+
+- **Live Track A 6-die full production training (Mission #11, 134.8M tokens)**: Stage 11A (`93.50M` tokens, trainable N-gram `0.1× LR`, 970 steps) sustained **`249,147.5 tok/s`** (`95.0%` AICore, `0` crashes) and Stage 11B (`41.30M` tokens, 432 steps) sustained **`247,491.3 tok/s`** on Dies 2–7.

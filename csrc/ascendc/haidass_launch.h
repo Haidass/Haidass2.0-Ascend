@@ -37,24 +37,28 @@ void LaunchResidualRmsNormBf16(
 
 void LaunchPackedQkvPostFwd(
     void* raw, void* canon, void* qNorm, void* kNorm, void* cos, void* sin,
-    void* v0, void* valueMix, void* m1, void* m2, void* output, uint32_t rows,
+    void* v0, void* valueMix, void* m1, void* m2,
+    void* qOutput, void* kOutput, void* vOutput, uint32_t rows,
     uint32_t tokens, float eps, uint32_t firstLayer, aclrtStream stream);
 
 void LaunchPackedQkvPostFwdBf16(
     void* raw, void* canon, void* qNorm, void* kNorm, void* cos, void* sin,
-    void* v0, void* valueMix, void* m1, void* m2, void* output, uint32_t rows,
+    void* v0, void* valueMix, void* m1, void* m2,
+    void* qOutput, void* kOutput, void* vOutput, uint32_t rows,
     uint32_t tokens, float eps, uint32_t firstLayer, aclrtStream stream);
 
 void LaunchPackedQkvPostBwd(
     void* raw, void* canon, void* qNorm, void* kNorm, void* cos, void* sin,
-    void* v0, void* valueMix, void* m1, void* m2, void* gradOutput,
+    void* v0, void* valueMix, void* m1, void* m2,
+    void* gradQ, void* gradK, void* gradV,
     void* dRaw, void* dCanon, void* dQNorm, void* dKNorm, void* dValueMix,
     void* dV0, void* dCombined, void* partials, uint32_t rows, uint32_t tokens,
     float eps, uint32_t firstLayer, aclrtStream stream);
 
 void LaunchPackedQkvPostBwdBf16(
     void* raw, void* canon, void* qNorm, void* kNorm, void* cos, void* sin,
-    void* v0, void* valueMix, void* m1, void* m2, void* gradOutput,
+    void* v0, void* valueMix, void* m1, void* m2,
+    void* gradQ, void* gradK, void* gradV,
     void* dRaw, void* dCanon, void* dQNorm, void* dKNorm, void* dValueMix,
     void* dV0, void* dCombined, void* partials, uint32_t rows, uint32_t tokens,
     float eps, uint32_t firstLayer, aclrtStream stream);

@@ -151,8 +151,11 @@ def verify_packed(device):
             if expected is None:
                 expected = torch.zeros_like(native)
             gradients[name] = _gradient_metrics(native, expected)
-        output_diff = (native_outputs[0].float() - expected_outputs[0].float()).abs().max().item()
-        state_diff = (native_outputs[1].float() - expected_outputs[1].float()).abs().max().item()
+        output_diff = max(
+            (native.float() - expected.float()).abs().max().item()
+            for native, expected in zip(native_outputs[:3], expected_outputs[:3])
+        )
+        state_diff = (native_outputs[3].float() - expected_outputs[3].float()).abs().max().item()
         key = "layer_0" if first_layer else "layer_residual"
         passed = (
             output_diff < 1e-4 and state_diff < 1e-4
