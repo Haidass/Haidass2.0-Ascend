@@ -475,3 +475,19 @@ PR #15 fuses residual addition, RMSNorm, inverse-RMS caching, residual/update gr
 | 16 | 44748.80327610713 | **45546.989635808735** | **1.7837043703195155%** | 719.0574011998251 | 29.475749969482422 |
 
 Cleanup verified **0** `extra-info/` directories, **0** `docs/.multi-die-*` paths, and **0** JSONL files under `docs/`.
+
+## PR #16: memory-safe chunked cross-entropy and fused gradient clipping
+
+PR #16 selects the common memory-safe default `ce_chunk=2048` (`micro=8` **17.93768072128296 GiB <= 18 GiB**, `micro=16` **30.329891681671143 GiB <= 32 GiB**) and `grad_clip=fused`. Chunk 4096 was excluded at micro 8 (**18.378029823303223 GiB**). Isolated fused clipping measured **4.722736024856568 ms** versus foreach **5.947122049331665 ms**, a **1.2243860244750975 ms / 20.58787451003622%** reduction, with exact gradient and scaled-gradient parity. Verification ran synchronously on physical Die 0 with `ASCEND_RT_VISIBLE_DEVICES` unset; the complete report is `docs/ascendc_pr16_train_polish.json` (`status: passed`, `verified: true`).
+
+- **Real-data trainable-N-gram parity (`micro=8`, `ngram_lr_scale=0.1`)**: eager loss `1.492292046546936` vs Ascend C `1.4921990633010864` (`abs_diff = 9.298324584960938e-05`), `global_grad_cosine = 0.9998810291290283`, `ngram_table_grad_cosine = 0.9999027848243713`, **344/344 finite gradients**, and **0 CANN `507035` errors**.
+- **NPU hardware-event profile vs PR #15 (`micro=8`)**: `lm_head_CrossEntropy` **49.57568168640137 ms → 33.106261253356934 ms** (**16.469420433044434 ms / 33.220764440969866% reduction**); `grad_clip` **4.363180160522461 ms → 4.744880199432373 ms**; total step **376.2618408203125 ms → 360.3466491699219 ms** (**4.22981815421221% reduction**).
+- **1-die end-to-end training vs PR #15** (`ngram_lr_scale=0.1`, `--use-ascendc --fused-adamw`, 2 warmup + 10 measured steps):
+
+| Micro | PR #15 tok/s | PR #16 tok/s | Throughput change | PR #16 ms/step | Peak HBM GiB |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 39189.55406446243 | **40362.26421749154** | **2.9924049431645336%** | 202.7785149984993 | 11.086227893829346 |
+| 8 | 43495.35726100199 | **45511.661880464126** | **4.635677797432318%** | 359.72098850179464 | 17.93768072128296 |
+| 16 | 45546.989635808735 | **47742.897650149214** | **4.821192425446425%** | 685.9847560990602 | 30.329891681671143 |
+
+Cleanup verified **0** `extra-info/` directories, **0** `docs/.multi-die-*` paths, **0** JSONL files under `docs/`, and **0** CANN `507035` errors across all PR #16 logs.

@@ -73,7 +73,7 @@ def dump(p,o):
     tmp.replace(p)
 
 class Packed(torch.nn.Module):
-    def __init__(self,model,device,use_ascendc=False,ce_chunk=4096):
+    def __init__(self,model,device,use_ascendc=False,ce_chunk=2048):
         super().__init__()
         self.model=model
         self.device=device
@@ -326,7 +326,8 @@ def main():
     parser.add_argument('--ngram-lr-scale',type=float,choices=[0.,.1],default=0.)
     parser.add_argument('--use-ascendc',action='store_true')
     parser.add_argument('--fused-adamw',action=argparse.BooleanOptionalAction,default=None)
-    parser.add_argument('--ce-chunk',type=int,default=4096)
+    parser.add_argument('--ce-chunk',type=int,default=2048)
+    parser.add_argument('--grad-clip',choices=['foreach','fused'],default='fused')
     parser.add_argument('--checkpoint')
     parser.add_argument('--data-root',default='data/en_sft0')
     parser.add_argument('--run-root',default='runs')
@@ -444,7 +445,11 @@ def train(args,rank,world,model,path,dev):
         loss.backward()
         if path.profile:
             path.profile.mark('backward','interval','end');path.profile.mark('grad_clip','interval','start')
-        norm=torch.nn.utils.clip_grad_norm_(params,1.,foreach=True)
+        if args.grad_clip=='fused':
+            if not args.fused_adamw:raise ValueError('--grad-clip fused requires --fused-adamw')
+            norm=opt.clip_grad_norm_fused_(1.)
+        else:
+            norm=torch.nn.utils.clip_grad_norm_(params,1.,foreach=True)
         if path.profile:path.profile.mark('grad_clip','interval','end')
         val=loss.detach().clone()
         dist.all_reduce(val)
@@ -485,7 +490,7 @@ def train(args,rank,world,model,path,dev):
         peak_hbm_gib=torch.npu.max_memory_allocated()/2**30,
         micro=args.micro,sequence_length=2048,last_loss=value,last_grad_norm=gn,
         use_ascendc=args.use_ascendc,ascendc_dtype='Native BF16 I/O, FP32 UB compute' if args.use_ascendc else None,
-        fused_adamw=args.fused_adamw,optimizer=optimizer.__name__,
+        fused_adamw=args.fused_adamw,optimizer=optimizer.__name__,ce_chunk=args.ce_chunk,grad_clip=args.grad_clip,
         checkpoint=args.checkpoint or str(BASE/'model.safetensors'),data_root=args.data_root,
         table_frozen=not table.requires_grad,ngram_lr_scale=args.ngram_lr_scale,
         optimizer_steps=i+1,trainable_tensors=len(params),
