@@ -520,3 +520,17 @@ Cleanup verified **0** `extra-info/` directories, **0** `docs/.multi-die-*` path
   - `micro=16`: `49,361.3 → 51,192.2 tok/s` (**+3.71%**, `639.76 ms/step`, `30.90 GiB`), passing both **50,000** and **51,000 tok/s** targets.
 - **Micro-8 Hardware Event Profile**: `head_gate_o_proj` backward `32.97 → 21.01 ms` (**-36.27%**), total `43.30 → 31.34 ms` (**-27.62%**), and full step `349.30 → 337.56 ms` (**-3.36%**).
 - **Report**: `docs/ascendc_pr18_head_gate_50k.json` (`status: passed`, `verified: true`). Cleanup verified **0** `export_only_prof_dir`, **0** `__pycache__`, **0** `extra-info/`, **0** `docs/.multi-die-*`, and **0** JSONL files under `docs/`.
+
+## PR #19 — Wider-Tile Vectorized `head_gate` Fwd+Bwd and `packed_qkv_post` Forward
+
+- **Optimization**: `head_gate` forward uses 32-row tiles with vector gate loads/casts and in-place FP32 gating (**133,632 bytes UB**); backward uses 22-row tiles, two FP32 tile buffers, vector gate loads, and paired BF16 gradient casts (**161,472 bytes UB**). `packed_qkv_post` forward uses one 9-row output group, single-buffer queues, 512-wide RMS square multiplies, and post-compute raw-input staging reuse (**159,424 bytes BF16 UB**). All budgets have compile-time `<= 160 KiB` assertions and per-head reduction order is preserved.
+- **Artifact**: `haidass_ascend_c.cpython-312-aarch64-linux-gnu.so`, **1,182,800 bytes**, SHA-256 `f9181692d113ecbf6aedb30eceab43d0a4bbc89f74c3e903cdbf76519b9473a9`.
+- **Verification (physical Die 0 only, synchronous, port 29519)**:
+  - `head_gate` lengths `[1, 2, 7, 16, 31, 64, 257, 2048]`: output, `d_attention`, and `d_gate` maximum absolute differences all **0.0**. Packed-QKV FP32/BF16 layer 0/1 edge cases: **0 failures**. Combined 20-iteration determinism: **20/20 exact**, `max_abs_diff = 0.0`.
+  - Real-data trainable N-gram parity (`micro=8, T=2048`): `loss_abs_diff = 9.3102455e-05 < 2e-4`, `global_grad_cosine = 0.9998823 >= 0.9998`, **344/344 finite gradients**, and **0 CANN `507035` errors** across final build, kernel, parity, and benchmark logs.
+- **End-to-End Benchmarks vs PR #18** (`T=2048`, `ce_chunk=2048`, `grad_clip=fused`, 2 warmup + 10 measured steps):
+  - `micro=4`: `42,720.2 → 44,125.2 tok/s` (**+3.29%**, `185.49 ms/step`)
+  - `micro=8`: `48,542.7 → 50,342.2 tok/s` (**+3.71%**, `325.20 ms/step`)
+  - `micro=16`: `51,192.2 → 53,228.0 tok/s` (**+3.98%**, `615.29 ms/step`), passing the **53,000 tok/s** target.
+- **Micro-8 Hardware Event Profile**: `head_gate_o_proj` forward `10.32 → 5.17 ms` (**-49.91%**), backward `21.01 → 18.13 ms` (**-13.72%**), and `packed_qkv_post` forward `42.30 → 38.99 ms` (**-7.83%**). Full step: `337.56 → 326.05 ms` (**-3.41%**).
+- **Report**: `docs/ascendc_pr19_vector_fwd_bwd.json` (`status: passed`, `verified: true`). Cleanup verified **0** `export_only_prof_dir`, **0** `__pycache__`, **0** `extra-info/`, **0** `docs/.multi-die-*`, and **0** JSONL files under `docs/`.

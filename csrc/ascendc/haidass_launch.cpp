@@ -134,7 +134,7 @@ void LaunchDecodeQkvPostKvCacheBf16(
 void LaunchHeadGateBf16(
     void* attention, void* gate, void* output, uint32_t rows, aclrtStream stream)
 {
-    haidass_head_gate_bf16_kernel<<<HaidassBlockCount(rows), nullptr, stream>>>(
+    haidass_head_gate_bf16_kernel<<<HaidassBlockCount((rows + 31) / 32), nullptr, stream>>>(
         (GM_ADDR)attention, (GM_ADDR)gate, (GM_ADDR)output, rows);
 }
 
@@ -142,7 +142,7 @@ void LaunchHeadGateBackwardBf16(
     void* attention, void* gate, void* gradOutput, void* dAttention, void* dGate,
     uint32_t rows, aclrtStream stream)
 {
-    haidass_head_gate_bwd_bf16_kernel<<<HaidassBlockCount((rows + 1) / 2), nullptr, stream>>>(
+    haidass_head_gate_bwd_bf16_kernel<<<HaidassBlockCount((rows + 21) / 22), nullptr, stream>>>(
         (GM_ADDR)attention, (GM_ADDR)gate, (GM_ADDR)gradOutput,
         (GM_ADDR)dAttention, (GM_ADDR)dGate, rows);
 }

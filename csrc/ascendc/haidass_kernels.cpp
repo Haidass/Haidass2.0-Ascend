@@ -467,6 +467,16 @@ private:
     bool firstLayer, fuseKvCache;
 };
 
+constexpr uint32_t HEAD_GATE_FWD_TILE_ROWS = 32;
+constexpr uint32_t HEAD_GATE_FWD_TILE_VALUES = HEAD_GATE_FWD_TILE_ROWS * VALUE_WIDTH;
+constexpr uint32_t HEAD_GATE_FWD_TILE_GATES = HEAD_GATE_FWD_TILE_ROWS * 8;
+constexpr uint32_t HEAD_GATE_FWD_UB_BYTES =
+    2 * HEAD_GATE_FWD_TILE_VALUES * sizeof(bfloat16_t) +
+    HEAD_GATE_FWD_TILE_GATES * sizeof(bfloat16_t) +
+    HEAD_GATE_FWD_TILE_VALUES * sizeof(float) +
+    2 * HEAD_GATE_FWD_TILE_GATES * sizeof(float);
+static_assert(HEAD_GATE_FWD_UB_BYTES <= 160 * 1024, "head_gate forward UB exceeds 160 KiB");
+
 class HeadGateBf16Kernel {
 public:
     __aicore__ inline void Init(GM_ADDR attention, GM_ADDR gate, GM_ADDR output, uint32_t rows)
@@ -475,59 +485,79 @@ public:
         gateGm.SetGlobalBuffer((__gm__ bfloat16_t*)gate);
         outputGm.SetGlobalBuffer((__gm__ bfloat16_t*)output);
         this->rows = rows;
-        pipe.InitBuffer(attentionInputBuffer, VALUE_WIDTH * sizeof(bfloat16_t));
-        pipe.InitBuffer(outputBuffer, VALUE_WIDTH * sizeof(bfloat16_t));
-        pipe.InitBuffer(attentionBuffer, VALUE_WIDTH * sizeof(float));
-        pipe.InitBuffer(workBuffer, VALUE_WIDTH * sizeof(float));
-        pipe.InitBuffer(gateBuffer, 2 * HEAD_DIM * sizeof(float));
+        pipe.InitBuffer(attentionInputBuffer, HEAD_GATE_FWD_TILE_VALUES * sizeof(bfloat16_t));
+        pipe.InitBuffer(outputBuffer, HEAD_GATE_FWD_TILE_VALUES * sizeof(bfloat16_t));
+        pipe.InitBuffer(gateInputBuffer, HEAD_GATE_FWD_TILE_GATES * sizeof(bfloat16_t));
+        pipe.InitBuffer(attentionBuffer, HEAD_GATE_FWD_TILE_VALUES * sizeof(float));
+        pipe.InitBuffer(gateBuffer, 2 * HEAD_GATE_FWD_TILE_GATES * sizeof(float));
     }
 
     __aicore__ inline void Process()
     {
         LocalTensor<bfloat16_t> attentionInput = attentionInputBuffer.Get<bfloat16_t>();
         LocalTensor<bfloat16_t> output = outputBuffer.Get<bfloat16_t>();
+        LocalTensor<bfloat16_t> gateInput = gateInputBuffer.Get<bfloat16_t>();
         LocalTensor<float> attention = attentionBuffer.Get<float>();
-        LocalTensor<float> work = workBuffer.Get<float>();
         LocalTensor<float> gateWork = gateBuffer.Get<float>();
-        for (uint32_t row = GetBlockIdx(); row < rows; row += GetBlockNum()) {
-            DataCopy(attentionInput, attentionGm[(uint64_t)row * VALUE_WIDTH], VALUE_WIDTH);
-            PipeBarrier<PIPE_ALL>();
-            Cast(attention, attentionInput, RoundMode::CAST_NONE, VALUE_WIDTH);
-            for (uint32_t head = 0; head < 8; ++head) {
-                gateWork.SetValue(head, -ToFloat(gateGm.GetValue(row * 8 + head)));
+        const uint32_t tiles = (rows + HEAD_GATE_FWD_TILE_ROWS - 1) / HEAD_GATE_FWD_TILE_ROWS;
+        for (uint32_t tile = GetBlockIdx(); tile < tiles; tile += GetBlockNum()) {
+            const uint32_t rowBase = tile * HEAD_GATE_FWD_TILE_ROWS;
+            const uint32_t rowCount = rows - rowBase < HEAD_GATE_FWD_TILE_ROWS ?
+                rows - rowBase : HEAD_GATE_FWD_TILE_ROWS;
+            const uint32_t values = rowCount * VALUE_WIDTH;
+            const uint32_t gates = rowCount * 8;
+            DataCopy(attentionInput, attentionGm[(uint64_t)rowBase * VALUE_WIDTH], values);
+            if (rowCount == HEAD_GATE_FWD_TILE_ROWS) {
+                DataCopy(gateInput, gateGm[(uint64_t)rowBase * 8], gates);
+            } else {
+                for (uint32_t index = 0; index < gates; ++index) {
+                    gateWork.SetValue(index, ToFloat(gateGm.GetValue(rowBase * 8 + index)));
+                }
             }
             PipeBarrier<PIPE_ALL>();
-            Exp(gateWork, gateWork, 8);
-            Adds(gateWork, gateWork, 1.0f, 8);
-            Duplicate(gateWork[HEAD_DIM], 1.0f, 8);
-            Div(gateWork, gateWork[HEAD_DIM], gateWork, 8);
+            Cast(attention, attentionInput, RoundMode::CAST_NONE, values);
+            if (rowCount == HEAD_GATE_FWD_TILE_ROWS) {
+                Cast(gateWork, gateInput, RoundMode::CAST_NONE, gates);
+            }
+            Muls(gateWork, gateWork, -1.0f, gates);
+            Exp(gateWork, gateWork, gates);
+            Adds(gateWork, gateWork, 1.0f, gates);
+            Duplicate(gateWork[HEAD_GATE_FWD_TILE_GATES], 1.0f, gates);
+            Div(gateWork, gateWork[HEAD_GATE_FWD_TILE_GATES], gateWork, gates);
             PipeBarrier<PIPE_ALL>();
-            for (uint32_t head = 0; head < 8; ++head) {
-                Muls(work[head * HEAD_DIM], attention[head * HEAD_DIM],
-                     gateWork.GetValue(head), HEAD_DIM);
+            for (uint32_t tileRow = 0; tileRow < rowCount; ++tileRow) {
+                const uint32_t offset = tileRow * VALUE_WIDTH;
+                const uint32_t gateOffset = tileRow * 8;
+                for (uint32_t head = 0; head < 8; ++head) {
+                    Muls(attention[offset + head * HEAD_DIM], attention[offset + head * HEAD_DIM],
+                         gateWork.GetValue(gateOffset + head), HEAD_DIM);
+                }
             }
             PipeBarrier<PIPE_ALL>();
-            Cast(output, work, RoundMode::CAST_RINT, VALUE_WIDTH);
+            Cast(output, attention, RoundMode::CAST_RINT, values);
             PipeBarrier<PIPE_ALL>();
-            DataCopy(outputGm[(uint64_t)row * VALUE_WIDTH], output, VALUE_WIDTH);
+            DataCopy(outputGm[(uint64_t)rowBase * VALUE_WIDTH], output, values);
             PipeBarrier<PIPE_ALL>();
         }
     }
 
 private:
     TPipe pipe;
-    TBuf<TPosition::VECCALC> attentionInputBuffer, outputBuffer, attentionBuffer, workBuffer;
-    TBuf<TPosition::VECCALC> gateBuffer;
+    TBuf<TPosition::VECCALC> attentionInputBuffer, outputBuffer, gateInputBuffer;
+    TBuf<TPosition::VECCALC> attentionBuffer, gateBuffer;
     GlobalTensor<bfloat16_t> attentionGm, gateGm, outputGm;
     uint32_t rows;
 };
 
-constexpr uint32_t HEAD_GATE_BWD_TILE_ROWS = 2;
+constexpr uint32_t HEAD_GATE_BWD_TILE_ROWS = 22;
 constexpr uint32_t HEAD_GATE_BWD_TILE_VALUES = HEAD_GATE_BWD_TILE_ROWS * VALUE_WIDTH;
+constexpr uint32_t HEAD_GATE_BWD_TILE_GATES = HEAD_GATE_BWD_TILE_ROWS * 8;
+constexpr uint32_t HEAD_GATE_BWD_WORK_VALUES = 4 * HEAD_GATE_BWD_TILE_GATES + HEAD_DIM;
 constexpr uint32_t HEAD_GATE_BWD_UB_BYTES =
     3 * HEAD_GATE_BWD_TILE_VALUES * sizeof(bfloat16_t) +
-    32 * sizeof(bfloat16_t) +
-    3 * HEAD_GATE_BWD_TILE_VALUES * sizeof(float) + 256 * sizeof(float);
+    2 * HEAD_GATE_BWD_TILE_GATES * sizeof(bfloat16_t) +
+    2 * HEAD_GATE_BWD_TILE_VALUES * sizeof(float) +
+    HEAD_GATE_BWD_WORK_VALUES * sizeof(float);
 static_assert(HEAD_GATE_BWD_UB_BYTES <= 160 * 1024, "head_gate backward UB exceeds 160 KiB");
 
 class HeadGateBackwardBf16Kernel {
@@ -545,12 +575,11 @@ public:
         pipe.InitBuffer(attentionInputBuffer, HEAD_GATE_BWD_TILE_VALUES * sizeof(bfloat16_t));
         pipe.InitBuffer(gradInputBuffer, HEAD_GATE_BWD_TILE_VALUES * sizeof(bfloat16_t));
         pipe.InitBuffer(dAttentionBuffer, HEAD_GATE_BWD_TILE_VALUES * sizeof(bfloat16_t));
-        pipe.InitBuffer(gateInputBuffer, 16 * sizeof(bfloat16_t));
-        pipe.InitBuffer(gateOutputBuffer, 16 * sizeof(bfloat16_t));
+        pipe.InitBuffer(gateInputBuffer, HEAD_GATE_BWD_TILE_GATES * sizeof(bfloat16_t));
+        pipe.InitBuffer(gateOutputBuffer, HEAD_GATE_BWD_TILE_GATES * sizeof(bfloat16_t));
         pipe.InitBuffer(attentionBuffer, HEAD_GATE_BWD_TILE_VALUES * sizeof(float));
         pipe.InitBuffer(gradBuffer, HEAD_GATE_BWD_TILE_VALUES * sizeof(float));
-        pipe.InitBuffer(workBuffer, HEAD_GATE_BWD_TILE_VALUES * sizeof(float));
-        pipe.InitBuffer(gateBuffer, 256 * sizeof(float));
+        pipe.InitBuffer(gateBuffer, HEAD_GATE_BWD_WORK_VALUES * sizeof(float));
     }
 
     __aicore__ inline void Process()
@@ -562,65 +591,71 @@ public:
         LocalTensor<bfloat16_t> dGate = gateOutputBuffer.Get<bfloat16_t>();
         LocalTensor<float> attention = attentionBuffer.Get<float>();
         LocalTensor<float> gradOutput = gradBuffer.Get<float>();
-        LocalTensor<float> work = workBuffer.Get<float>();
         LocalTensor<float> gateWork = gateBuffer.Get<float>();
-        const uint32_t rowPairs = (rows + HEAD_GATE_BWD_TILE_ROWS - 1) / HEAD_GATE_BWD_TILE_ROWS;
-        for (uint32_t pair = GetBlockIdx(); pair < rowPairs; pair += GetBlockNum()) {
-            const uint32_t rowBase = pair * HEAD_GATE_BWD_TILE_ROWS;
-            const uint32_t rowCount = (rowBase + 1 < rows) ? HEAD_GATE_BWD_TILE_ROWS : 1;
+        const uint32_t tiles = (rows + HEAD_GATE_BWD_TILE_ROWS - 1) / HEAD_GATE_BWD_TILE_ROWS;
+        for (uint32_t tile = GetBlockIdx(); tile < tiles; tile += GetBlockNum()) {
+            const uint32_t rowBase = tile * HEAD_GATE_BWD_TILE_ROWS;
+            const uint32_t rowCount = rows - rowBase < HEAD_GATE_BWD_TILE_ROWS ?
+                rows - rowBase : HEAD_GATE_BWD_TILE_ROWS;
             const uint32_t values = rowCount * VALUE_WIDTH;
             const uint32_t gates = rowCount * 8;
             DataCopy(attentionInput, attentionGm[(uint64_t)rowBase * VALUE_WIDTH], values);
             DataCopy(gradInput, gradOutputGm[(uint64_t)rowBase * VALUE_WIDTH], values);
             if (rowCount == HEAD_GATE_BWD_TILE_ROWS) {
-                DataCopy(gateInput, gateGm[(uint64_t)rowBase * 8], 16);
+                DataCopy(gateInput, gateGm[(uint64_t)rowBase * 8], gates);
             } else {
-                for (uint32_t head = 0; head < 8; ++head) {
-                    gateWork.SetValue(head, ToFloat(gateGm.GetValue(rowBase * 8 + head)));
+                for (uint32_t index = 0; index < gates; ++index) {
+                    gateWork.SetValue(index, ToFloat(gateGm.GetValue(rowBase * 8 + index)));
                 }
             }
             PipeBarrier<PIPE_ALL>();
             Cast(attention, attentionInput, RoundMode::CAST_NONE, values);
             Cast(gradOutput, gradInput, RoundMode::CAST_NONE, values);
             if (rowCount == HEAD_GATE_BWD_TILE_ROWS) {
-                Cast(gateWork, gateInput, RoundMode::CAST_NONE, 16);
+                Cast(gateWork, gateInput, RoundMode::CAST_NONE, gates);
             }
             Muls(gateWork, gateWork, -1.0f, gates);
             Exp(gateWork, gateWork, gates);
             Adds(gateWork, gateWork, 1.0f, gates);
-            Duplicate(gateWork[HEAD_DIM], 1.0f, gates);
-            Div(gateWork, gateWork[HEAD_DIM], gateWork, gates);
+            Duplicate(gateWork[HEAD_GATE_BWD_TILE_GATES], 1.0f, gates);
+            Div(gateWork, gateWork[HEAD_GATE_BWD_TILE_GATES], gateWork, gates);
             PipeBarrier<PIPE_ALL>();
-            for (uint32_t pairOffset = 0; pairOffset < rowCount; ++pairOffset) {
-                const uint32_t offset = pairOffset * VALUE_WIDTH;
-                const uint32_t gateOffset = pairOffset * 8;
+            Mul(attention, gradOutput, attention, values);
+            for (uint32_t tileRow = 0; tileRow < rowCount; ++tileRow) {
+                const uint32_t offset = tileRow * VALUE_WIDTH;
+                const uint32_t gateOffset = tileRow * 8;
                 for (uint32_t head = 0; head < 8; ++head) {
-                    Muls(work[offset + head * HEAD_DIM], gradOutput[offset + head * HEAD_DIM],
+                    Muls(gradOutput[offset + head * HEAD_DIM], gradOutput[offset + head * HEAD_DIM],
                          gateWork.GetValue(gateOffset + head), HEAD_DIM);
                 }
             }
-            Mul(gradOutput, gradOutput, attention, values);
             PipeBarrier<PIPE_ALL>();
-            for (uint32_t pairOffset = 0; pairOffset < rowCount; ++pairOffset) {
-                const uint32_t offset = pairOffset * VALUE_WIDTH;
-                const uint32_t gateOffset = pairOffset * 8;
+            for (uint32_t tileRow = 0; tileRow < rowCount; ++tileRow) {
+                const uint32_t offset = tileRow * VALUE_WIDTH;
+                const uint32_t gateOffset = tileRow * 8;
                 for (uint32_t head = 0; head < 8; ++head) {
-                    ReduceSum(gateWork[32 + gateOffset + head], gradOutput[offset + head * HEAD_DIM],
-                              gateWork[128], HEAD_DIM);
+                    ReduceSum(gateWork[2 * HEAD_GATE_BWD_TILE_GATES + gateOffset + head],
+                              attention[offset + head * HEAD_DIM],
+                              gateWork[4 * HEAD_GATE_BWD_TILE_GATES], HEAD_DIM);
                 }
             }
             PipeBarrier<PIPE_ALL>();
-            Sub(gateWork[16], gateWork[HEAD_DIM], gateWork, gates);
-            Mul(gateWork, gateWork, gateWork[16], gates);
-            Mul(gateWork[32], gateWork[32], gateWork, gates);
-            if (rowCount == 1) {
-                Duplicate(gateWork[40], 0.0f, 8);
+            Sub(gateWork[3 * HEAD_GATE_BWD_TILE_GATES],
+                gateWork[HEAD_GATE_BWD_TILE_GATES], gateWork, gates);
+            Mul(gateWork, gateWork, gateWork[3 * HEAD_GATE_BWD_TILE_GATES], gates);
+            Mul(gateWork[2 * HEAD_GATE_BWD_TILE_GATES],
+                gateWork[2 * HEAD_GATE_BWD_TILE_GATES], gateWork, gates);
+            if (rowCount < HEAD_GATE_BWD_TILE_ROWS) {
+                Duplicate(gateWork[2 * HEAD_GATE_BWD_TILE_GATES + gates], 0.0f,
+                          HEAD_GATE_BWD_TILE_GATES - gates);
             }
-            Cast(dAttention, work, RoundMode::CAST_RINT, values);
-            Cast(dGate, gateWork[32], RoundMode::CAST_RINT, 16);
+            Cast(dAttention, gradOutput, RoundMode::CAST_RINT, values);
+            Cast(dGate, gateWork[2 * HEAD_GATE_BWD_TILE_GATES],
+                 RoundMode::CAST_RINT, HEAD_GATE_BWD_TILE_GATES);
             PipeBarrier<PIPE_ALL>();
             DataCopy(dAttentionGm[(uint64_t)rowBase * VALUE_WIDTH], dAttention, values);
-            DataCopy(dGateGm[(uint64_t)rowBase * 8], dGate, 16);
+            const uint32_t copyGates = (gates + 15) / 16 * 16;
+            DataCopy(dGateGm[(uint64_t)rowBase * 8], dGate, copyGates);
             PipeBarrier<PIPE_ALL>();
         }
     }
@@ -629,7 +664,7 @@ private:
     TPipe pipe;
     TBuf<TPosition::VECCALC> attentionInputBuffer, gradInputBuffer, dAttentionBuffer;
     TBuf<TPosition::VECCALC> gateInputBuffer, gateOutputBuffer;
-    TBuf<TPosition::VECCALC> attentionBuffer, gradBuffer, workBuffer, gateBuffer;
+    TBuf<TPosition::VECCALC> attentionBuffer, gradBuffer, gateBuffer;
     GlobalTensor<bfloat16_t> attentionGm, gateGm, gradOutputGm, dAttentionGm, dGateGm;
     uint32_t rows;
 };
@@ -1073,22 +1108,24 @@ extern "C" __global__ __aicore__ void haidass_decode_qkv_post_kernel(
     op.Process();
 }
 
-constexpr uint32_t PACKED_FWD_OUT_ROWS = 2;
+constexpr uint32_t PACKED_FWD_OUT_ROWS = 9;
 
 template <typename T>
 class PackedQkvForwardKernel {
-    static constexpr uint32_t TILE_ROWS = sizeof(T) == 2 ? 8 : 4;
+    static constexpr uint32_t TILE_ROWS = sizeof(T) == 2 ? 9 : 4;
     static constexpr uint32_t OUT_ROWS = PACKED_FWD_OUT_ROWS;
-    // Live UB: BF16=141824 B; FP32=126208 B, including all queues and staging buffers.
+    // Live UB: BF16=159424 B; FP32=146176 B, including all queues and staging buffers.
     static constexpr uint32_t UB_BYTES =
-        2 * TILE_ROWS * QKV_WIDTH * sizeof(T) +
-        2 * OUT_ROWS * QKV_WIDTH * sizeof(float) +
-        2 * 2 * TILE_ROWS * ROPE_HALF * sizeof(float) +
+        TILE_ROWS * QKV_WIDTH * sizeof(T) +
+        OUT_ROWS * QKV_WIDTH * sizeof(float) +
+        2 * TILE_ROWS * ROPE_HALF * sizeof(float) +
         OUT_ROWS * VALUE_WIDTH * sizeof(float) +
         (3 * QKV_WIDTH + 2 * VALUE_WIDTH + 3 * QKV_WIDTH + QKV_WIDTH) * sizeof(float) +
         TILE_ROWS * 2 * 8 * sizeof(float) +
-        (sizeof(T) == 2 ? (OUT_ROWS * QKV_WIDTH + TILE_ROWS * VALUE_WIDTH) * sizeof(T) : 0);
+        (sizeof(T) == 2 ? TILE_ROWS * VALUE_WIDTH * sizeof(T) : 0);
     static_assert(UB_BYTES <= 160 * 1024, "packed QKV forward UB exceeds 160 KiB");
+    static_assert(sizeof(T) != 2 || TILE_ROWS == OUT_ROWS,
+                  "BF16 output staging requires one output group per input tile");
 public:
     __aicore__ inline void Init(
         GM_ADDR raw, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm, GM_ADDR cos,
@@ -1113,10 +1150,10 @@ public:
         this->rows = rows;
         this->eps = eps;
         this->firstLayer = firstLayer;
-        pipe.InitBuffer(rawQueue, 2, TILE_ROWS * QKV_WIDTH * sizeof(T));
-        pipe.InitBuffer(outputQueue, 2, OUT_ROWS * QKV_WIDTH * sizeof(float));
-        pipe.InitBuffer(cosQueue, 2, TILE_ROWS * ROPE_HALF * sizeof(float));
-        pipe.InitBuffer(sinQueue, 2, TILE_ROWS * ROPE_HALF * sizeof(float));
+        pipe.InitBuffer(rawQueue, 1, TILE_ROWS * QKV_WIDTH * sizeof(T));
+        pipe.InitBuffer(outputQueue, 1, OUT_ROWS * QKV_WIDTH * sizeof(float));
+        pipe.InitBuffer(cosQueue, 1, TILE_ROWS * ROPE_HALF * sizeof(float));
+        pipe.InitBuffer(sinQueue, 1, TILE_ROWS * ROPE_HALF * sizeof(float));
         pipe.InitBuffer(v0Buffer, OUT_ROWS * VALUE_WIDTH * sizeof(float));
         pipe.InitBuffer(canonBuffer, QKV_WIDTH * 3 * sizeof(float));
         pipe.InitBuffer(qNormBuffer, VALUE_WIDTH * sizeof(float));
@@ -1125,7 +1162,6 @@ public:
         pipe.InitBuffer(workBuffer, QKV_WIDTH * sizeof(float));
         pipe.InitBuffer(invRmsBuffer, TILE_ROWS * 2 * 8 * sizeof(float));
         if constexpr (sizeof(T) == 2) {
-            pipe.InitBuffer(outputInputBuffer, OUT_ROWS * QKV_WIDTH * sizeof(bfloat16_t));
             pipe.InitBuffer(v0InputBuffer, TILE_ROWS * VALUE_WIDTH * sizeof(bfloat16_t));
         }
         copyEvent = static_cast<event_t>(pipe.FetchEventID(HardEvent::MTE2_V));
@@ -1269,7 +1305,7 @@ private:
             outputQueue.EnQue(output);
             LocalTensor<float> copy = outputQueue.DeQue<float>();
             if constexpr (sizeof(T) == 2) {
-                LocalTensor<bfloat16_t> packed = outputInputBuffer.Get<bfloat16_t>();
+                LocalTensor<bfloat16_t> packed = rawLocal;
                 Cast(packed, copy, RoundMode::CAST_RINT, outCount * QKV_WIDTH);
                 PipeBarrier<PIPE_ALL>();
                 const DataCopyParams separate(outCount, VALUE_WIDTH * sizeof(bfloat16_t) / 32,
@@ -1326,9 +1362,8 @@ private:
         LocalTensor<float> cosLocal, LocalTensor<float> sinLocal,
         LocalTensor<float> work, LocalTensor<float> invRms, uint32_t offset)
     {
+        Mul(work, values[offset], values[offset], VALUE_WIDTH);
         for (uint32_t head = 0; head < 8; ++head) {
-            const uint32_t base = offset + head * HEAD_DIM;
-            Mul(work[head * HEAD_DIM], values[base], values[base], HEAD_DIM);
             ReduceSum(work[VALUE_WIDTH + head], work[head * HEAD_DIM],
                       work[VALUE_WIDTH + HEAD_DIM], HEAD_DIM);
         }
@@ -1361,11 +1396,11 @@ private:
     }
 
     TPipe pipe;
-    TQue<TPosition::VECIN, 2> rawQueue, cosQueue, sinQueue;
-    TQue<TPosition::VECOUT, 2> outputQueue;
+    TQue<TPosition::VECIN, 1> rawQueue, cosQueue, sinQueue;
+    TQue<TPosition::VECOUT, 1> outputQueue;
     TBuf<TPosition::VECCALC> v0Buffer, canonBuffer, qNormBuffer, kNormBuffer;
     TBuf<TPosition::VECCALC> rawFloatBuffer, workBuffer, invRmsBuffer;
-    TBuf<TPosition::VECCALC> outputInputBuffer, v0InputBuffer;
+    TBuf<TPosition::VECCALC> v0InputBuffer;
     GlobalTensor<T> rawGm, v0Gm, qOutputGm, kOutputGm, vOutputGm;
     GlobalTensor<float> canonGm, qNormGm, kNormGm, cosGm, sinGm;
     GlobalTensor<float> valueMixGm, m1Gm, m2Gm, invRmsGm;
