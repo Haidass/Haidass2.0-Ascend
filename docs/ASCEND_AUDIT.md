@@ -506,3 +506,17 @@ Cleanup verified **0** `extra-info/` directories, **0** `docs/.multi-die-*` path
   - Backward: `83.36 → 72.98 ms` (`-12.46%`)
   - Total `packed_qkv_post`: `125.96 → 115.27 ms` (`-8.48%`), step `360.35 → 349.30 ms`.
 - **Report**: `docs/ascendc_pr17_packed_qkv_v2.json`.
+
+## PR #18 — Two-Row Vectorized `head_gate` Backward and 51K Single-Die Training
+
+- **Optimization**: `haidass_head_gate_bwd_bf16_kernel` processes two rows per tile with vector gate loads, shared FP32 math, one aligned 16-element BF16 gate-gradient cast per pair, and zero-padded odd-tail output. Per-head reduction order is preserved. Compile-time UB usage is **19,520 bytes <= 160 KiB**.
+- **Artifact**: `haidass_ascend_c.cpython-312-aarch64-linux-gnu.so`, **1,186,920 bytes**, SHA-256 `a92e7b26052372aa484e69dc0d1e72572614d33cffe13a8f5e1c0049277e5908`.
+- **Verification (Die 0, synchronous)**:
+  - `head_gate` lengths `[1, 2, 7, 16, 31, 64, 257, 2048]`: output, `d_attention`, and `d_gate` maximum absolute differences all **0.0**. Packed-QKV FP32/BF16 layer 0/1 edge cases: **0 failures**. Combined 20-iteration determinism: **0/20 failures**, `max_abs_diff = 0.0`.
+  - Real-data trainable N-gram parity (`micro=8, T=2048`): `loss_abs_diff = 9.334087e-05 < 2e-4`, `global_grad_cosine = 0.9998816 >= 0.9998`, **344/344 finite gradients**, trainable-table cosine `0.9999026`, and **0 CANN `507035` errors**.
+- **End-to-End Benchmarks vs PR #17** (`T=2048`, `ce_chunk=2048`, `grad_clip=fused`, 2 warmup + 10 measured steps):
+  - `micro=4`: `41,459.2 → 42,720.2 tok/s` (**+3.04%**, `191.59 ms/step`, `11.10 GiB`)
+  - `micro=8`: `46,982.9 → 48,542.7 tok/s` (**+3.32%**, `337.26 ms/step`, `17.99 GiB`)
+  - `micro=16`: `49,361.3 → 51,192.2 tok/s` (**+3.71%**, `639.76 ms/step`, `30.90 GiB`), passing both **50,000** and **51,000 tok/s** targets.
+- **Micro-8 Hardware Event Profile**: `head_gate_o_proj` backward `32.97 → 21.01 ms` (**-36.27%**), total `43.30 → 31.34 ms` (**-27.62%**), and full step `349.30 → 337.56 ms` (**-3.36%**).
+- **Report**: `docs/ascendc_pr18_head_gate_50k.json` (`status: passed`, `verified: true`). Cleanup verified **0** `export_only_prof_dir`, **0** `__pycache__`, **0** `extra-info/`, **0** `docs/.multi-die-*`, and **0** JSONL files under `docs/`.
