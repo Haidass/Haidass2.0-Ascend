@@ -29,6 +29,8 @@ class Engine(_AclGraphEngine):
         eos_token_id=EOS,
         seed=None,
         group_size=1,
+        max_cache_len=None,
+        eos_check_interval=8,
     ):
         return super().generate_batch(
             prompts,
@@ -38,6 +40,8 @@ class Engine(_AclGraphEngine):
             eos_token_id=eos_token_id,
             seed=seed,
             group_size=group_size,
+            max_cache_len=max_cache_len,
+            eos_check_interval=eos_check_interval,
         )
 
 

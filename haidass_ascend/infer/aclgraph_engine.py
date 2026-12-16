@@ -59,10 +59,10 @@ def sample_nucleus(logits, uniform=None, temperature=0.8, top_p=0.95):
         uniform = torch.rand(len(logits), device=device)
     elif uniform.device != device:
         uniform = uniform.to(device, non_blocking=True)
-    values = logits.float().clone()
+    values = logits.float().div(temperature)
     values[:, 36800] = -torch.inf
     values[:, 36802:] = -torch.inf
-    probabilities = torch.softmax(values / temperature, dim=-1)
+    probabilities = torch.softmax(values, dim=-1)
     sorted_prob, indices = torch.sort(probabilities, dim=-1, descending=True)
     mass = sorted_prob.cumsum(dim=-1)
     stop = (mass < top_p).sum(dim=1, keepdim=True).clamp_max(mass.size(1) - 1)
@@ -248,6 +248,7 @@ class Engine:
         self.state = None
         self.absolute_positions = {}
         self.length = 0
+        self.active_max_cache_len = None
         self.speed = {}
         self.profile_decode = False
         self._profile_events = []
@@ -386,7 +387,7 @@ class Engine:
         self.state = target
 
     @torch.inference_mode()
-    def start(self, x, group_size=1):
+    def start(self, x, group_size=1, max_cache_len=None):
         if x.ndim != 2:
             raise ValueError("start expects [batch, sequence] token IDs")
         if group_size <= 0:
@@ -394,7 +395,7 @@ class Engine:
         self._fp32_prefill_active = self.native_bf16 and self.fp32_prefill
         try:
             if group_size == 1:
-                return self._start(x)
+                return self._start(x, max_cache_len)
             if x.size(0) % group_size:
                 raise ValueError("batch size must be divisible by group_size")
             cpu = x.detach().cpu()
@@ -402,18 +403,20 @@ class Engine:
             expected = unique.repeat_interleave(group_size, dim=0)
             if not torch.equal(cpu, expected):
                 raise ValueError("every prompt group must contain identical token IDs")
-            logits = self._start(unique)
+            logits = self._start(unique, max_cache_len)
             self._broadcast_prefill(self.state, group_size)
             return logits.repeat_interleave(group_size, dim=0)
         finally:
             self._fp32_prefill_active = False
 
-    def _start(self, x):
+    def _start(self, x, max_cache_len=None):
         if x.ndim != 2:
             raise ValueError("start expects [batch, sequence] token IDs")
         batch, width = x.shape
         if width > self.max_seq_len:
             raise ValueError("prompt exceeds max_seq_len")
+        if max_cache_len is not None and not width <= max_cache_len <= self.max_seq_len:
+            raise ValueError("max_cache_len must contain the prompt within max_seq_len")
         if batch not in self.states:
             self.states[batch] = _DecodeState(
                 batch,
@@ -426,7 +429,8 @@ class Engine:
         state = self.states[batch]
         self.state = state
         self.length = 0
-        bucket = self._bucket(width)
+        self.active_max_cache_len = max_cache_len
+        bucket = self._bucket(width) if max_cache_len is None else max_cache_len
         self.active_bucket = bucket
         cache = state.ensure_cache(bucket)
         keys, values, segment_cache = cache
@@ -761,7 +765,12 @@ class Engine:
         elif not greedy or not self.use_graph:
             raise ValueError("token_ready requires greedy graph decode")
         end = self.length + 1
-        bucket = self._bucket(end)
+        bucket = (
+            self.active_bucket
+            if self.active_max_cache_len is not None else self._bucket(end)
+        )
+        if end > bucket:
+            raise ValueError("decode exceeds max_cache_len")
         if bucket != self.active_bucket:
             old_keys, old_values, old_segments = state.caches[self.active_bucket]
             old_width = self.active_bucket
@@ -907,6 +916,8 @@ class Engine:
         eos_token_id=EOS,
         seed=None,
         group_size=1,
+        max_cache_len=None,
+        eos_check_interval=8,
     ):
         if isinstance(prompts, torch.Tensor):
             if prompts.ndim != 2:
@@ -921,10 +932,15 @@ class Engine:
             raise ValueError("max_new_tokens must be positive")
         if group_size <= 0:
             raise ValueError("group_size must be positive")
+        if eos_check_interval <= 0:
+            raise ValueError("eos_check_interval must be positive")
         if batch % group_size:
             raise ValueError("batch size must be divisible by group_size")
-        if prompt_ids.size(1) + max_new_tokens > self.max_seq_len:
+        required_cache_len = prompt_ids.size(1) + max_new_tokens
+        if required_cache_len > self.max_seq_len:
             raise ValueError("prompt plus max_new_tokens exceeds max_seq_len")
+        if max_cache_len is not None and max_cache_len < required_cache_len:
+            raise ValueError("max_cache_len must contain the prompt and generated tokens")
         eos_ids = (eos_token_id,) if isinstance(eos_token_id, int) else tuple(eos_token_id)
         if not eos_ids:
             raise ValueError("eos_token_id must not be empty")
@@ -937,7 +953,9 @@ class Engine:
         )
         torch.npu.synchronize()
         begin = time.perf_counter()
-        logits = self.start(prompt_ids, group_size=group_size)
+        logits = self.start(
+            prompt_ids, group_size=group_size, max_cache_len=max_cache_len
+        )
         torch.npu.synchronize()
         decode_begin = time.perf_counter()
         tokens = torch.empty(
@@ -949,6 +967,9 @@ class Engine:
         finished = torch.zeros(batch, dtype=torch.bool, device=self.device)
         captures_begin = sum(state.captures for state in self.states.values())
         replays_begin = sum(state.replays for state in self.states.values())
+        decode_steps = max_new_tokens
+        all_finished = False
+        eos_host_syncs = 0
         for step in range(max_new_tokens):
             next_token, logprob = sample_nucleus(
                 logits, uniforms[:, step], temperature, top_p
@@ -958,7 +979,12 @@ class Engine:
             for eos in eos_ids:
                 finished |= next_token == eos
             next_token = torch.where(finished, PAD, next_token)
-            all_finished = bool(finished.all().item())
+            if (
+                step == 0 or (step + 1) % eos_check_interval == 0
+                or step + 1 == max_new_tokens
+            ):
+                all_finished = bool(finished.all().item())
+                eos_host_syncs += 1
             if all_finished or step + 1 == max_new_tokens:
                 decode_steps = step + 1
                 break
@@ -982,8 +1008,13 @@ class Engine:
             generated=generated,
             tokens_per_second=generated / elapsed,
             end_to_end_tokens_per_second=generated / total_elapsed,
+            executed_tokens=batch * decode_steps,
+            executed_tokens_per_second=batch * decode_steps / elapsed,
             decode_steps=decode_steps,
             ms_per_step=1000 * elapsed / decode_steps,
+            cache_capacity=self.active_bucket,
+            eos_check_interval=eos_check_interval,
+            eos_host_syncs=eos_host_syncs,
             graph_captures=sum(state.captures for state in self.states.values()) - captures_begin,
             graph_replays=sum(state.replays for state in self.states.values()) - replays_begin,
             early_stopped=all_finished and decode_steps < max_new_tokens,

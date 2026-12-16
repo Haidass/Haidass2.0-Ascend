@@ -75,6 +75,8 @@ def run(args):
         raise ValueError("rollout CLI requires npu:0 with ASCEND_RT_VISIBLE_DEVICES unset")
     if args.group_size <= 0 or args.batch_size <= 0 or args.max_new_tokens <= 0:
         raise ValueError("group size, batch size, and max new tokens must be positive")
+    if args.eos_check_interval <= 0:
+        raise ValueError("EOS check interval must be positive")
     if args.group_size > args.batch_size:
         raise ValueError("group size must not exceed batch size")
     if args.temperature <= 0 or not 0 < args.top_p <= 1:
@@ -93,6 +95,9 @@ def run(args):
         summary_path.parent.mkdir(parents=True, exist_ok=True)
 
     wall_begin = time.perf_counter()
+    engine_options = {}
+    if args.attention is not None:
+        engine_options["attention"] = args.attention
     engine = Engine(
         args.model,
         device=args.device,
@@ -102,7 +107,16 @@ def run(args):
         fp32_prefill=args.fp32_prefill,
         fp32_lm_head=args.fp32_lm_head,
         fp32_norm_head=args.fp32_norm_head,
+        **engine_options,
     )
+    required_cache_len = max(len(row["prompt_ids"]) for row in prompts) + args.max_new_tokens
+    if required_cache_len > args.max_seq_len:
+        raise ValueError("prompt plus max new tokens exceeds max sequence length")
+    max_cache_len = args.max_cache_len or min(
+        (required_cache_len + 127) // 128 * 128, args.max_seq_len
+    )
+    if not required_cache_len <= max_cache_len <= args.max_seq_len:
+        raise ValueError("max cache length must contain the global prompt and generation length")
     generated_tokens = 0
     decode_seconds = 0.0
     generation_seconds = 0.0
@@ -128,6 +142,8 @@ def run(args):
                     eos_token_id=tuple(args.eos_token_id),
                     seed=args.seed + prompt_begin * args.group_size,
                     group_size=args.group_size,
+                    max_cache_len=max_cache_len,
+                    eos_check_interval=args.eos_check_interval,
                 )
                 for index, (row, sample_idx) in enumerate(batch):
                     result = rollout["results"][index]
@@ -161,12 +177,18 @@ def run(args):
                     "group_size": speed["group_size"],
                     "prefill_broadcast": speed["prefill_broadcast"],
                     "decode_steps": speed["decode_steps"],
+                    "ms_per_step": speed["ms_per_step"],
                     "generated": speed["generated"],
                     "decode_seconds": speed["seconds"],
                     "generation_seconds": speed["total_seconds"],
                     "prefill_seconds": speed["prefill_seconds"],
                     "graph_captures": speed["graph_captures"],
                     "graph_replays": speed["graph_replays"],
+                    "cache_capacity": speed["cache_capacity"],
+                    "eos_check_interval": speed["eos_check_interval"],
+                    "eos_host_syncs": speed["eos_host_syncs"],
+                    "executed_tokens": speed["executed_tokens"],
+                    "executed_tokens_per_second": speed["executed_tokens_per_second"],
                     "decode_tokens_per_second": speed["tokens_per_second"],
                     "end_to_end_tokens_per_second": speed["end_to_end_tokens_per_second"],
                     "early_stopped": speed["early_stopped"],
@@ -202,11 +224,18 @@ def run(args):
         "decode_tokens_per_second": generated_tokens / decode_seconds,
         "end_to_end_tokens_per_second": generated_tokens / generation_seconds,
         "wall_tokens_per_second": generated_tokens / wall_seconds,
+        "executed_tokens": sum(row["executed_tokens"] for row in batch_summaries),
+        "executed_tokens_per_second": (
+            sum(row["executed_tokens"] for row in batch_summaries) / decode_seconds
+        ),
         "batch_size": args.batch_size,
         "max_new_tokens": args.max_new_tokens,
         "temperature": args.temperature,
         "top_p": args.top_p,
         "native_bf16": args.native_bf16,
+        "attention": engine.attention,
+        "max_cache_len": max_cache_len,
+        "eos_check_interval": args.eos_check_interval,
         "fp32_prefill": engine.fp32_prefill,
         "prefill_dtype": (
             "float32" if not args.native_bf16 or engine.fp32_prefill else "bfloat16"
@@ -235,6 +264,10 @@ def main():
     parser.add_argument("--top-p", type=float, default=0.95)
     parser.add_argument("--native-bf16", action="store_true")
     parser.add_argument(
+        "--attention", choices=["eager", "fused", "incre_flash", "sdpa"]
+    )
+    parser.add_argument("--eos-check-interval", type=int, default=8)
+    parser.add_argument(
         "--fp32-prefill",
         action="store_true",
         help="run prefill in FP32 before native BF16 graph decode",
@@ -243,6 +276,7 @@ def main():
     parser.add_argument("--fp32-norm-head", action="store_true")
     parser.add_argument("--device", default="npu:0")
     parser.add_argument("--max-seq-len", type=int, default=2048)
+    parser.add_argument("--max-cache-len", type=int)
     parser.add_argument("--eos-token-id", type=int, nargs="+", default=list(EOS))
     parser.add_argument("--seed", type=int, default=20261216)
     parser.add_argument("--limit", type=int)

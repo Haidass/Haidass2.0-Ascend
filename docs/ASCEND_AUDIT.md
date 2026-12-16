@@ -432,3 +432,29 @@ The `chunked_grpo_policy_loss` forward+backward sweep used FP32 hidden size 512 
 | 4,096 | 142,756.645873 / 3.070573 / 13.433111% | 143,984.236417 / 3.117616 / 55.164603% |
 
 The production default is now **`chunk_size=1024`**, the fastest `N=16,384` candidate retaining **>80%** HBM savings in the final clean sweep. An omitted-argument check at `N=8,192` passed with loss difference `0.0` and hidden/weight gradient cosines `1.0` / `1.0`. Cleanup verified **0** `extra-info/`, **0** `docs/.multi-die-*`, and **0** JSONL files under `docs/`.
+
+
+## PR #14: shared static ACLGraph rollout decode + throttled EOS synchronization
+
+PR #14 keeps the exact `sort_sum` sampler and FP32 shared-prefix prefill broadcast, rounds the rollout-wide cache capacity to 128 (`638 → 640` for this workload), supports `--max-cache-len`, reuses one static graph for subsequent equal-shaped batches, and checks EOS on the host every eight decode steps while retaining exact on-device EOS/PAD masking. All verification ran synchronously on physical Die 0 with `ASCEND_RT_VISIBLE_DEVICES` unset. The report is `docs/ascendc_pr14_rollout_decode_opt.json` (`status: passed`, `verified: true`).
+
+- **Parity**: 32/32 greedy sequences and 1,024/1,024 tokens matched, initial-logits maximum absolute difference was **0.0**, and shared-prefix stochastic logprobs matched exactly. The `cache_capacity=1024` compatibility run reproduced all PR #13 sequences with **0.0** maximum behavior-logprob difference. The faster 640 layout changes stochastic sequences, so it is reported separately rather than as PR #13-token-identical.
+- **Cold four-batch `128 × 8 = 1,024` progression** (decode seconds / generation seconds / valid decode tok/s / end-to-end tok/s):
+
+| Version | Decode s | Generation s | Decode tok/s | End-to-end tok/s |
+|---|---:|---:|---:|---:|
+| PR #12 | 12.463214 | 28.089731 | 6,405.169875 | 2,841.928204 |
+| PR #13 | 13.579591 | 15.594495 | 5,870.795414 | 5,112.252907 |
+| PR #14, 640 | **9.910840** | **12.205770** | **8,054.917263** | **6,540.431535** |
+| PR #14, PR #13-exact 1024 | 12.585515 | 15.103876 | 6,334.504397 | 5,278.313909 |
+
+- **Steady state, batches 1–3** (valid decode / end-to-end / executed tok/s):
+
+| Version | ms/step | Decode tok/s | End-to-end tok/s | Executed tok/s | Captures | EOS host syncs |
+|---|---:|---:|---:|---:|---:|---:|
+| PR #12 | 21.630156 | 7,159.179451 | 2,901.228966 | 11,835.328548 | 0 | 384 |
+| PR #13 | 21.649952 | 7,152.633216 | 6,478.432497 | 11,824.506519 | 0 | 384 |
+| PR #14, 640 | **17.831900** | **8,706.891406** | **7,643.342729** | **14,356.294076** | **0** | **51** |
+| PR #14, PR #13-exact 1024 | 22.311494 | 6,940.555845 | 6,287.357954 | 11,473.906932 | 0 | 51 |
+
+The 640 run used 17 host synchronizations per 128-step batch instead of 128, captured once only on batch 0, and sustained **17.845179 / 17.836908 / 17.813614 ms/step** on batches 1/2/3. Both full runs passed **1,024/1,024** finite-logprob, non-empty-output, zero-replacement-character, token/logprob-length, and deterministic-ordering checks. Projected six-die 640 throughput is **48,329.503577 tok/s decode / 39,242.589209 tok/s end-to-end** for the cold four-batch aggregate, or **52,241.348438 / 45,860.056376 tok/s** in steady state (86,137.764456 executed tok/s). Cleanup verified **0** `extra-info/`, **0** `docs/.multi-die-*`, and **0** JSONL files under `docs/`.
