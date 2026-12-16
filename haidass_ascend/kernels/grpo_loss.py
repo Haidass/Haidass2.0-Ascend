@@ -215,7 +215,7 @@ def chunked_grpo_policy_loss(
     advantages,
     kl_beta=0.05,
     clip_eps=0.2,
-    chunk_size=256,
+    chunk_size=1024,
     teacher_mask=None,
     teacher_weight=0.15,
 ):

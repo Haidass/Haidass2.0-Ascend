@@ -412,3 +412,23 @@ PR #12 adds two GRPO acceleration components verified on physical Die 0 (`docs/a
 2. **Multi-Die GRPO Rollout Launcher (`haidass_ascend/infer/multi_die_rollout.py`)** — deterministic sharded wrapper around `rollout_cli.py`, live-verified on `v2-grpo-r7-iter3` (`128 × 8 = 1,024` stochastic completions, `79,829` generated tokens, `cap=128`, `--fp32-prefill`, `temp=0.8, top_p=0.95`):
    - **Validation**: `1,024/1,024` finite behavior logprobs, `1,024/1,024` non-empty, `1,024/1,024` zero replacement chars, `884/1,024` EOS-finished, exact deterministic ordering.
    - **Throughput (Die 0)**: **`6,405.2 tok/s` decode** (`12.46s`), **`2,841.9 tok/s` end-to-end generation** (`28.09s`), `1,500.6 tok/s` cold wall (projected 6-die: **`38,431 tok/s` decode / `17,052 tok/s` e2e** = **`3.79×`** faster than Track A's `4,500 tok/s` eager rollout).
+
+## PR #13: shared-prefix GRPO prefill broadcast + GRPO loss chunk tuning
+
+PR #13 reuses one FP32 prefill for each group of eight identical prompts and broadcasts its logits, K/V caches, raw N-gram history, `v0`, and positions. Die 0 verification passed with **32/32 exact greedy sequences (1,024/1,024 tokens)**, exact seeded stochastic sequences (`temp=0.8`, `top_p=0.95`), and **0.0 maximum logit/logprob difference with 0 mismatched state elements**. The `128 × 8 = 1,024` rollout on `v2-grpo-r7-iter3` passed all output checks: **1,024/1,024** finite behavior logprobs, non-empty outputs, zero replacement characters, and exact deterministic ordering. Full measurements and source SHA-256s are in `docs/ascendc_pr13_shared_prefill.json` (`status: passed`, `verified: true`).
+
+- **Prefill**: `15.626517882221378s → 2.0149036269867793s` (**7.7554666500800895×**, below the `4.0s` gate), with only `128` prefills instead of `1,024`; fixed-tile padding required no change.
+- **Generation**: `28.089731436106376s → 15.594494529999793s`; end-to-end throughput `2,841.9282036063996 → 5,112.252907372757 tok/s` (**1.7988677197704437×**). Decode was `12.463213553884998s → 13.579590903013013s` (`6,405.169874916885 → 5,870.795414191101 tok/s`).
+- **Projected 6-die throughput**: `35,224.772485146605 tok/s` decode and `30,673.517444236546 tok/s` end-to-end, respectively **7.827727218921468×** and **6.816337209830343×** Track A's `4,500 tok/s` eager rollout.
+
+The `chunked_grpo_policy_loss` forward+backward sweep used FP32 hidden size 512 and vocabulary 36,864, one warmup plus three measured iterations, with naive full-logit FP32 parity at every point. Maximum loss difference was `3.5762786865234375e-07`; minimum hidden/weight gradient cosines were `0.9999999403953552` / `0.9999998807907104`.
+
+| Chunk | N=8,192: tok/s / peak GiB / HBM saved | N=16,384: tok/s / peak GiB / HBM saved |
+|---:|---:|---:|
+| 256 | 100,838.007906 / 0.433783 / 87.770606% | 103,416.856572 / 0.480826 / 93.085095% |
+| 512 | 137,146.115087 / 0.609569 / 82.814773% | 139,364.300775 / 0.656612 / 90.557062% |
+| **1,024** | **138,128.477794 / 0.961141 / 72.903107%** | **141,269.712012 / 1.008184 / 85.500997%** |
+| 2,048 | 140,600.111080 / 1.664285 / 53.079775% | 141,453.195742 / 1.711328 / 75.388865% |
+| 4,096 | 142,756.645873 / 3.070573 / 13.433111% | 143,984.236417 / 3.117616 / 55.164603% |
+
+The production default is now **`chunk_size=1024`**, the fastest `N=16,384` candidate retaining **>80%** HBM savings in the final clean sweep. An omitted-argument check at `N=8,192` passed with loss difference `0.0` and hidden/weight gradient cosines `1.0` / `1.0`. Cleanup verified **0** `extra-info/`, **0** `docs/.multi-die-*`, and **0** JSONL files under `docs/`.

@@ -20,6 +20,7 @@ torch_npu = None
 
 PAD = 36802
 EOS = (0, 36801)
+FP32_PREFILL_LINEAR_TILE = 16384
 
 
 def chat_ids(history):
@@ -311,6 +312,16 @@ class Engine:
         )
 
     def _linear(self, value, weight):
+        if self._fp32_prefill_active:
+            flat = value.reshape(-1, value.size(-1))
+            outputs = []
+            for begin in range(0, len(flat), FP32_PREFILL_LINEAR_TILE):
+                chunk = flat[begin:begin + FP32_PREFILL_LINEAR_TILE]
+                rows = len(chunk)
+                if rows < FP32_PREFILL_LINEAR_TILE:
+                    chunk = F.pad(chunk, (0, 0, 0, FP32_PREFILL_LINEAR_TILE - rows))
+                outputs.append(F.linear(chunk, weight)[:rows])
+            return torch.cat(outputs).view(*value.shape[:-1], weight.size(0))
         if (self.native_bf16 and not self._fp32_prefill_active) or not self.bf16_linear:
             return F.linear(value, weight)
         with torch.autocast("npu", dtype=torch.bfloat16):
@@ -343,11 +354,57 @@ class Engine:
             return F.linear(z.float(), m.embed_tokens.weight)
         return self._linear(z, m.embed_tokens.weight)
 
+    def _broadcast_prefill(self, source, group_size):
+        batch = source.batch * group_size
+        if batch not in self.states:
+            self.states[batch] = _DecodeState(
+                batch,
+                len(self.m.layers),
+                self.max_seq_len,
+                self.device,
+                self.cache_dtype,
+                self.activation_dtype,
+            )
+        target = self.states[batch]
+
+        def copy_rows(destination, source_tensor):
+            destination.view(
+                source.batch, group_size, *source_tensor.shape[1:]
+            ).copy_(source_tensor.unsqueeze(1))
+
+        for name in ("token", "tail", "bounds", "last_pos", "current_seg", "v0"):
+            copy_rows(getattr(target, name), getattr(source, name))
+        target.write_index.copy_(source.write_index)
+        for target_raw, source_raw in zip(target.raw, source.raw):
+            copy_rows(target_raw, source_raw)
+        source_cache = source.caches[self.active_bucket]
+        target_cache = target.ensure_cache(self.active_bucket)
+        for target_tensors, source_tensors in zip(target_cache[:2], source_cache[:2]):
+            for target_tensor, source_tensor in zip(target_tensors, source_tensors):
+                copy_rows(target_tensor, source_tensor)
+        copy_rows(target_cache[2], source_cache[2])
+        self.state = target
+
     @torch.inference_mode()
-    def start(self, x):
+    def start(self, x, group_size=1):
+        if x.ndim != 2:
+            raise ValueError("start expects [batch, sequence] token IDs")
+        if group_size <= 0:
+            raise ValueError("group_size must be positive")
         self._fp32_prefill_active = self.native_bf16 and self.fp32_prefill
         try:
-            return self._start(x)
+            if group_size == 1:
+                return self._start(x)
+            if x.size(0) % group_size:
+                raise ValueError("batch size must be divisible by group_size")
+            cpu = x.detach().cpu()
+            unique = cpu[::group_size].contiguous()
+            expected = unique.repeat_interleave(group_size, dim=0)
+            if not torch.equal(cpu, expected):
+                raise ValueError("every prompt group must contain identical token IDs")
+            logits = self._start(unique)
+            self._broadcast_prefill(self.state, group_size)
+            return logits.repeat_interleave(group_size, dim=0)
         finally:
             self._fp32_prefill_active = False
 
@@ -761,7 +818,7 @@ class Engine:
         synchronize = torch.npu.synchronize if time_generation else lambda: None
         synchronize()
         begin = time.perf_counter()
-        logits = self.start(prompts)
+        logits = self.start(prompts, group_size=group_size)
         synchronize()
         decode_begin = time.perf_counter()
         state = self.state
@@ -849,6 +906,7 @@ class Engine:
         top_p=0.95,
         eos_token_id=EOS,
         seed=None,
+        group_size=1,
     ):
         if isinstance(prompts, torch.Tensor):
             if prompts.ndim != 2:
@@ -861,6 +919,10 @@ class Engine:
         batch = prompt_ids.size(0)
         if max_new_tokens <= 0:
             raise ValueError("max_new_tokens must be positive")
+        if group_size <= 0:
+            raise ValueError("group_size must be positive")
+        if batch % group_size:
+            raise ValueError("batch size must be divisible by group_size")
         if prompt_ids.size(1) + max_new_tokens > self.max_seq_len:
             raise ValueError("prompt plus max_new_tokens exceeds max_seq_len")
         eos_ids = (eos_token_id,) if isinstance(eos_token_id, int) else tuple(eos_token_id)
@@ -875,7 +937,7 @@ class Engine:
         )
         torch.npu.synchronize()
         begin = time.perf_counter()
-        logits = self.start(prompt_ids)
+        logits = self.start(prompt_ids, group_size=group_size)
         torch.npu.synchronize()
         decode_begin = time.perf_counter()
         tokens = torch.empty(
@@ -910,7 +972,10 @@ class Engine:
         generated = sum(row["tokens"] + int(row["eos"]) for row in results)
         self.speed = dict(
             prompts=batch,
-            group_size=1,
+            unique_prompts=batch // group_size,
+            prefill_prompts=batch // group_size,
+            group_size=group_size,
+            prefill_broadcast=group_size > 1,
             seconds=elapsed,
             total_seconds=total_elapsed,
             prefill_seconds=total_elapsed - elapsed,

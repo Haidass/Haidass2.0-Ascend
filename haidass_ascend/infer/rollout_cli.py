@@ -75,6 +75,8 @@ def run(args):
         raise ValueError("rollout CLI requires npu:0 with ASCEND_RT_VISIBLE_DEVICES unset")
     if args.group_size <= 0 or args.batch_size <= 0 or args.max_new_tokens <= 0:
         raise ValueError("group size, batch size, and max new tokens must be positive")
+    if args.group_size > args.batch_size:
+        raise ValueError("group size must not exceed batch size")
     if args.temperature <= 0 or not 0 < args.top_p <= 1:
         raise ValueError("temperature must be positive and top_p must be in (0, 1]")
     prompt_paths = (
@@ -82,11 +84,7 @@ def run(args):
         else [str(path) for path in args.prompts]
     )
     prompts = load_prompts(prompt_paths, args.limit, args.per_shard_limit)
-    jobs = [
-        (row, sample_idx)
-        for row in prompts
-        for sample_idx in range(args.group_size)
-    ]
+    prompts_per_batch = args.batch_size // args.group_size
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = output_path.with_suffix(output_path.suffix + ".tmp")
@@ -108,19 +106,28 @@ def run(args):
     generated_tokens = 0
     decode_seconds = 0.0
     generation_seconds = 0.0
+    prefill_seconds = 0.0
+    prefill_prompts = 0
     batch_summaries = []
     completions = 0
     try:
         with temporary.open("w", encoding="utf-8") as handle:
-            for batch_index, begin in enumerate(range(0, len(jobs), args.batch_size)):
-                batch = jobs[begin:begin + args.batch_size]
+            for batch_index, prompt_begin in enumerate(
+                range(0, len(prompts), prompts_per_batch)
+            ):
+                batch = [
+                    (row, sample_idx)
+                    for row in prompts[prompt_begin:prompt_begin + prompts_per_batch]
+                    for sample_idx in range(args.group_size)
+                ]
                 rollout = engine.generate_batch(
                     [row["prompt_ids"] for row, _ in batch],
                     max_new_tokens=args.max_new_tokens,
                     temperature=args.temperature,
                     top_p=args.top_p,
                     eos_token_id=tuple(args.eos_token_id),
-                    seed=args.seed + begin,
+                    seed=args.seed + prompt_begin * args.group_size,
+                    group_size=args.group_size,
                 )
                 for index, (row, sample_idx) in enumerate(batch):
                     result = rollout["results"][index]
@@ -144,9 +151,15 @@ def run(args):
                 speed = rollout["speed"]
                 decode_seconds += speed["seconds"]
                 generation_seconds += speed["total_seconds"]
+                prefill_seconds += speed["prefill_seconds"]
+                prefill_prompts += speed["prefill_prompts"]
                 batch_summary = {
                     "batch_index": batch_index,
                     "batch_size": len(batch),
+                    "unique_prompts": speed["unique_prompts"],
+                    "prefill_prompts": speed["prefill_prompts"],
+                    "group_size": speed["group_size"],
+                    "prefill_broadcast": speed["prefill_broadcast"],
                     "decode_steps": speed["decode_steps"],
                     "generated": speed["generated"],
                     "decode_seconds": speed["seconds"],
@@ -183,6 +196,9 @@ def run(args):
         "wall_seconds": wall_seconds,
         "decode_seconds": decode_seconds,
         "generation_seconds": generation_seconds,
+        "prefill_seconds": prefill_seconds,
+        "prefill_prompts": prefill_prompts,
+        "duplicated_prefill_prompts_avoided": completions - prefill_prompts,
         "decode_tokens_per_second": generated_tokens / decode_seconds,
         "end_to_end_tokens_per_second": generated_tokens / generation_seconds,
         "wall_tokens_per_second": generated_tokens / wall_seconds,

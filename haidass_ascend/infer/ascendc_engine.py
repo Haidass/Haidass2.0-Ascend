@@ -28,6 +28,7 @@ class Engine(_AclGraphEngine):
         top_p=0.95,
         eos_token_id=EOS,
         seed=None,
+        group_size=1,
     ):
         return super().generate_batch(
             prompts,
@@ -36,6 +37,7 @@ class Engine(_AclGraphEngine):
             top_p=top_p,
             eos_token_id=eos_token_id,
             seed=seed,
+            group_size=group_size,
         )
 
 
