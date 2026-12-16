@@ -421,7 +421,7 @@ class Engine:
                     v0 = torch.empty(
                         (batch, width, 8, 64), dtype=torch.float32, device=self.device
                     )
-                combined = haidass_packed_qkv_post_fwd_ascendc(
+                q, k, v = haidass_packed_qkv_post_fwd_ascendc(
                     raw, attention.canon, qkv_norm_weights[i][0],
                     qkv_norm_weights[i][1], cs[0].squeeze(-2), cs[1].squeeze(-2),
                     v0, attention.value_mix if i else (
@@ -430,9 +430,9 @@ class Engine:
                     ),
                     m1, m2, attention.q_norm.eps, i == 0,
                 )
-                q, k, v = combined.view(batch, width, 3, 8, 64).unbind(2)
-                q = q.transpose(1, 2)
-                k = k.transpose(1, 2)
+                q = q.view(batch, width, 8, 64).transpose(1, 2)
+                k = k.view(batch, width, 8, 64).transpose(1, 2)
+                v = v.view(batch, width, 8, 64)
             else:
                 combined = (
                     raw

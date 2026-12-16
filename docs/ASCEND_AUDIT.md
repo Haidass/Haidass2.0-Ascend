@@ -401,3 +401,14 @@ PR #11 upgrades `PackedQkvForwardKernel` and `PackedQkvBackwardTiledKernel` to w
 | 16 | **44,748.80** | 36,941.68 | 731.88 | **30.40** | **+40.4% (`1.404×` single-die!)** |
 
 - **Live Track A 6-die full production training (Mission #11, 134.8M tokens)**: Stage 11A (`93.50M` tokens, trainable N-gram `0.1× LR`, 970 steps) sustained **`249,147.5 tok/s`** (`95.0%` AICore, `0` crashes) and Stage 11B (`41.30M` tokens, 432 steps) sustained **`247,491.3 tok/s`** on Dies 2–7.
+
+## PR #12: chunked fused GRPO LogProb/KL/LUFFY policy loss & multi-die GRPO rollout launcher
+
+PR #12 adds two GRPO acceleration components verified on physical Die 0 (`docs/ascendc_pr12_grpo_engine.json`, `status: passed`, `verified: true`, `0` `extra-info/` directories):
+
+1. **Chunked Fused GRPO Policy Loss (`haidass_ascend/kernels/grpo_loss.py`)** — computes student `logp`, PPO/GRPO clipped surrogate, Schulman K3 KL (`kl_beta=0.05`), and optional LUFFY teacher NLL (`teacher_weight=0.15`, zero KL on teacher tokens) without materializing `[N, 36864]` FP32 logits:
+   - **Parity**: `N = 8,192` (`loss_abs_diff = 2.38e-7`, `kl_abs_diff = 2.33e-10`, `grad_hidden_cos = 1.0`, `grad_weight_cos = 1.0`) and `N = 16,384` (`loss_abs_diff = 3.58e-7`, `kl_abs_diff = 6.98e-10`, `grad_hidden_cos = 0.99999994`, `grad_weight_cos = 1.0`), `0` non-finite.
+   - **Peak HBM savings (`chunk_size=256`)**: `N = 4,096` (`1.77 → 0.33 GiB`, **`-81.2%`**), `N = 8,192` (`3.46 → 0.35 GiB`, **`-89.95%`**), `N = 16,384` (`6.85 → 0.38 GiB`, **`-94.46%` / `-6.47 GiB` saved!**).
+2. **Multi-Die GRPO Rollout Launcher (`haidass_ascend/infer/multi_die_rollout.py`)** — deterministic sharded wrapper around `rollout_cli.py`, live-verified on `v2-grpo-r7-iter3` (`128 × 8 = 1,024` stochastic completions, `79,829` generated tokens, `cap=128`, `--fp32-prefill`, `temp=0.8, top_p=0.95`):
+   - **Validation**: `1,024/1,024` finite behavior logprobs, `1,024/1,024` non-empty, `1,024/1,024` zero replacement chars, `884/1,024` EOS-finished, exact deterministic ordering.
+   - **Throughput (Die 0)**: **`6,405.2 tok/s` decode** (`12.46s`), **`2,841.9 tok/s` end-to-end generation** (`28.09s`), `1,500.6 tok/s` cold wall (projected 6-die: **`38,431 tok/s` decode / `17,052 tok/s` e2e** = **`3.79×`** faster than Track A's `4,500 tok/s` eager rollout).

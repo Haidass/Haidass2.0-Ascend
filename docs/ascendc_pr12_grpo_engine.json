@@ -1,0 +1,434 @@
+{
+  "status": "passed",
+  "verified": true,
+  "pr": "12",
+  "title": "Chunked Fused GRPO LogProb/KL/LUFFY Policy Loss + Multi-Die GRPO Rollout Launcher",
+  "device": "npu:0 (physical Die 0 only; ASCEND_RT_VISIBLE_DEVICES unset)",
+  "soc": "Ascend910_9382",
+  "source_artifacts": {
+    "haidass_ascend/kernels/grpo_loss.py": {
+      "bytes": 10948,
+      "sha256": "d24ba9a9f1d787e2889edc0122265aaadb570c9a88547403c3001da814319107"
+    },
+    "haidass_ascend/infer/multi_die_rollout.py": {
+      "bytes": 16567,
+      "sha256": "c99bc1736369ef070c977750835f9c86cefa7c834fb97c9cb093b50a27737086"
+    }
+  },
+  "chunked_grpo_loss": {
+    "device": "npu:0",
+    "soc": "Ascend910_9382",
+    "ascend_rt_visible_devices": null,
+    "dtype": "float32",
+    "hidden_size": 512,
+    "vocab": 36864,
+    "chunk_size": 256,
+    "kl_beta": 0.05,
+    "clip_eps": 0.2,
+    "teacher_weight": 0.15,
+    "parity": [
+      {
+        "tokens": 8192,
+        "student_tokens": 6553,
+        "teacher_tokens": 1639,
+        "chunked_loss": 1.5824871063232422,
+        "naive_loss": 1.582486867904663,
+        "loss_abs_diff": 2.384185791015625e-07,
+        "chunked_mean_kl": 0.0032054479233920574,
+        "naive_mean_kl": 0.0032054476905614138,
+        "kl_abs_diff": 2.3283064365386963e-10,
+        "metrics": {
+          "mean_kl": {
+            "chunked": 0.0032054479233920574,
+            "naive": 0.0032054476905614138,
+            "abs_diff": 2.3283064365386963e-10
+          },
+          "clip_frac": {
+            "chunked": 0.0,
+            "naive": 0.0,
+            "abs_diff": 0.0
+          },
+          "mean_student_logp": {
+            "chunked": -10.51561450958252,
+            "naive": -10.51561450958252,
+            "abs_diff": 0.0
+          },
+          "mean_teacher_nll": {
+            "chunked": 10.516335487365723,
+            "naive": 10.516335487365723,
+            "abs_diff": 0.0
+          }
+        },
+        "grad_hidden": {
+          "cosine": 1.0,
+          "max_abs_diff": 1.8553691916167736e-10,
+          "nonfinite_actual": 0,
+          "nonfinite_expected": 0
+        },
+        "grad_weight": {
+          "cosine": 1.0,
+          "max_abs_diff": 4.802132025361061e-10,
+          "nonfinite_actual": 0,
+          "nonfinite_expected": 0
+        },
+        "nonfinite_loss_or_metrics": 0,
+        "passed": true
+      },
+      {
+        "tokens": 16384,
+        "student_tokens": 13107,
+        "teacher_tokens": 3277,
+        "chunked_loss": 1.587806224822998,
+        "naive_loss": 1.5878065824508667,
+        "loss_abs_diff": 3.5762786865234375e-07,
+        "chunked_mean_kl": 0.0031859807204455137,
+        "naive_mean_kl": 0.0031859814189374447,
+        "kl_abs_diff": 6.984919309616089e-10,
+        "metrics": {
+          "mean_kl": {
+            "chunked": 0.0031859807204455137,
+            "naive": 0.0031859814189374447,
+            "abs_diff": 6.984919309616089e-10
+          },
+          "clip_frac": {
+            "chunked": 7.629510946571827e-05,
+            "naive": 7.629510946571827e-05,
+            "abs_diff": 0.0
+          },
+          "mean_student_logp": {
+            "chunked": -10.516812324523926,
+            "naive": -10.516813278198242,
+            "abs_diff": 9.5367431640625e-07
+          },
+          "mean_teacher_nll": {
+            "chunked": 10.515541076660156,
+            "naive": 10.515541076660156,
+            "abs_diff": 0.0
+          }
+        },
+        "grad_hidden": {
+          "cosine": 0.9999999403953552,
+          "max_abs_diff": 9.731593308970332e-11,
+          "nonfinite_actual": 0,
+          "nonfinite_expected": 0
+        },
+        "grad_weight": {
+          "cosine": 1.0,
+          "max_abs_diff": 3.5652192309498787e-10,
+          "nonfinite_actual": 0,
+          "nonfinite_expected": 0
+        },
+        "nonfinite_loss_or_metrics": 0,
+        "passed": true
+      }
+    ],
+    "benchmarks": [
+      {
+        "tokens": 4096,
+        "warmups": 1,
+        "measured_iterations": 3,
+        "naive": {
+          "seconds": 0.06288497592322528,
+          "tokens_per_second": 195404.38426822514,
+          "peak_hbm_bytes": 1895925248,
+          "peak_hbm_gib": 1.7657179832458496
+        },
+        "chunked": {
+          "seconds": 0.11926891503389925,
+          "tokens_per_second": 103027.6832526517,
+          "peak_hbm_bytes": 356627968,
+          "peak_hbm_gib": 0.3321356773376465
+        },
+        "throughput_speedup": 0.5272536930964098,
+        "peak_hbm_reduction_gib": 1.4335823059082031,
+        "peak_hbm_reduction_percent": 81.1897664015918,
+        "passed_hbm_gate": true
+      },
+      {
+        "tokens": 8192,
+        "warmups": 1,
+        "measured_iterations": 3,
+        "naive": {
+          "seconds": 0.12196671194396913,
+          "tokens_per_second": 201497.6021595965,
+          "peak_hbm_bytes": 3716343296,
+          "peak_hbm_gib": 3.4611144065856934
+        },
+        "chunked": {
+          "seconds": 0.2324525819858536,
+          "tokens_per_second": 105724.78821291658,
+          "peak_hbm_bytes": 373495296,
+          "peak_hbm_gib": 0.34784460067749023
+        },
+        "throughput_speedup": 0.5246950190959448,
+        "peak_hbm_reduction_gib": 3.113269805908203,
+        "peak_hbm_reduction_percent": 89.94992479833596,
+        "passed_hbm_gate": true
+      },
+      {
+        "tokens": 16384,
+        "warmups": 1,
+        "measured_iterations": 3,
+        "naive": {
+          "seconds": 0.24589197803288698,
+          "tokens_per_second": 199892.65364901873,
+          "peak_hbm_bytes": 7357179392,
+          "peak_hbm_gib": 6.851907253265381
+        },
+        "chunked": {
+          "seconds": 0.46109061304014176,
+          "tokens_per_second": 106599.43752904142,
+          "peak_hbm_bytes": 407229952,
+          "peak_hbm_gib": 0.37926244735717773
+        },
+        "throughput_speedup": 0.5332834177899,
+        "peak_hbm_reduction_gib": 6.472644805908203,
+        "peak_hbm_reduction_percent": 94.46486309083599,
+        "passed_hbm_gate": true
+      }
+    ],
+    "passed": true
+  },
+  "multi_die_rollout_die0": {
+    "status": "passed",
+    "verified": true,
+    "model": "/mnt/data1/mzy/haidass2_en_chat_v2/runs/v2-grpo-r7-iter3/final/model.safetensors",
+    "core_root": "/mnt/data1/mzy/haidass2_chat_20261213",
+    "prompts_paths": [
+      "/tmp/pr12_grpo_prompts_128.jsonl"
+    ],
+    "output": "/mnt/data1/mzy/Haidass2.0-Ascend/docs/ascendc_pr12_rollout_completions.jsonl",
+    "dies": [
+      0
+    ],
+    "worker_count": 1,
+    "prompt_count": 128,
+    "per_shard_limit": null,
+    "group_size": 8,
+    "completions": 1024,
+    "generated_tokens": 79829,
+    "wall_seconds": 53.197391023044474,
+    "decode_seconds": 12.463213553884998,
+    "generation_seconds": 28.089731436106376,
+    "decode_tokens_per_second": 6405.169874916885,
+    "end_to_end_tokens_per_second": 2841.9282036063996,
+    "wall_tokens_per_second": 1500.618704504118,
+    "aggregate_worker_decode_seconds": 12.463213553884998,
+    "aggregate_worker_generation_seconds": 28.089731436106376,
+    "batch_size": 256,
+    "max_new_tokens": 128,
+    "temperature": 0.8,
+    "top_p": 0.95,
+    "native_bf16": true,
+    "fp32_prefill": true,
+    "fp32_lm_head": false,
+    "fp32_norm_head": false,
+    "seed": 20261216,
+    "eos_token_id": [
+      0,
+      36801
+    ],
+    "docker_image": "tile-acc-910:cann9.2.0-beta.2",
+    "ascend_rt_visible_devices_inside_workers": null,
+    "validation": {
+      "expected_completions": 1024,
+      "records": 1024,
+      "exact_deterministic_ordering": true,
+      "finite_behavior_logprobs": 1024,
+      "nonempty_outputs": 1024,
+      "outputs_without_replacement_characters": 1024,
+      "eos_finished": 884,
+      "generated_tokens": 79829,
+      "worker_summary_tokens": 79829,
+      "token_accounting_passed": true,
+      "passed": true
+    },
+    "workers": [
+      {
+        "die": 0,
+        "prompt_begin": 0,
+        "prompt_end": 128,
+        "seed": 20261216,
+        "command": [
+          "docker",
+          "run",
+          "--rm",
+          "--name",
+          "haidass-pr12-die0-1071700",
+          "--device",
+          "/dev/davinci0",
+          "--device",
+          "/dev/davinci_manager",
+          "--device",
+          "/dev/devmm_svm",
+          "--device",
+          "/dev/hisi_hdc",
+          "--volume",
+          "/mnt/data1/mzy/Haidass2.0-Ascend:/mnt/data1/mzy/Haidass2.0-Ascend:rw",
+          "--volume",
+          "/mnt/data1/mzy/haidass2_chat_20261213:/mnt/data1/mzy/haidass2_chat_20261213:ro",
+          "--volume",
+          "/mnt/data1/mzy/haidass2_en_chat_v2/runs/v2-grpo-r7-iter3/final/model.safetensors:/mnt/data1/mzy/haidass2_en_chat_v2/runs/v2-grpo-r7-iter3/final/model.safetensors:ro",
+          "--volume",
+          "/usr/local/Ascend/driver:/usr/local/Ascend/driver:ro",
+          "--volume",
+          "/usr/local/Ascend/firmware:/usr/local/Ascend/firmware:ro",
+          "--volume",
+          "/usr/local/bin/npu-smi:/usr/local/bin/npu-smi:ro",
+          "--volume",
+          "/usr/local/dcmi:/usr/local/dcmi:ro",
+          "--volume",
+          "/etc/ascend_install.info:/etc/ascend_install.info:ro",
+          "--env",
+          "HAIDASS_PHYSICAL_DIE=0",
+          "--env",
+          "HAIDASS_ROLLOUT_ROOT=/mnt/data1/mzy/Haidass2.0-Ascend",
+          "--env",
+          "HAIDASS_CORE_ROOT=/mnt/data1/mzy/haidass2_chat_20261213",
+          "--env",
+          "PYTHONDONTWRITEBYTECODE=1",
+          "--env",
+          "PYTHONWARNINGS=ignore",
+          "--workdir",
+          "/mnt/data1/mzy/Haidass2.0-Ascend",
+          "--entrypoint",
+          "/bin/bash",
+          "tile-acc-910:cann9.2.0-beta.2",
+          "-c",
+          "unset ASCEND_RT_VISIBLE_DEVICES; source /usr/local/Ascend/cann-9.2.0-beta.2/bin/setenv.bash >/dev/null 2>&1; export PYTHONPATH=\"$HAIDASS_CORE_ROOT/src:$HAIDASS_CORE_ROOT:$HAIDASS_ROLLOUT_ROOT:${PYTHONPATH:-}\"; exec \"$@\"",
+          "bash",
+          "/opt/venvs/training/bin/python",
+          "-m",
+          "haidass_ascend.infer.rollout_cli",
+          "--model",
+          "/mnt/data1/mzy/haidass2_en_chat_v2/runs/v2-grpo-r7-iter3/final/model.safetensors",
+          "--prompts",
+          "/mnt/data1/mzy/Haidass2.0-Ascend/docs/.multi-die-ow7apbe7/die0.prompts.jsonl",
+          "--output",
+          "/mnt/data1/mzy/Haidass2.0-Ascend/docs/.multi-die-ow7apbe7/die0.jsonl",
+          "--summary",
+          "/mnt/data1/mzy/Haidass2.0-Ascend/docs/.multi-die-ow7apbe7/die0.summary.json",
+          "--group-size",
+          "8",
+          "--batch-size",
+          "256",
+          "--max-new-tokens",
+          "128",
+          "--temperature",
+          "0.8",
+          "--top-p",
+          "0.95",
+          "--device",
+          "npu:0",
+          "--max-seq-len",
+          "2048",
+          "--seed",
+          "20261216",
+          "--eos-token-id",
+          "0",
+          "36801",
+          "--native-bf16",
+          "--fp32-prefill"
+        ],
+        "status": "passed",
+        "verified": true,
+        "model": "/mnt/data1/mzy/haidass2_en_chat_v2/runs/v2-grpo-r7-iter3/final/model.safetensors",
+        "prompts_path": "/mnt/data1/mzy/Haidass2.0-Ascend/docs/.multi-die-ow7apbe7/die0.prompts.jsonl",
+        "prompts_paths": [
+          "/mnt/data1/mzy/Haidass2.0-Ascend/docs/.multi-die-ow7apbe7/die0.prompts.jsonl"
+        ],
+        "prompt_shard_count": 1,
+        "output": "/mnt/data1/mzy/Haidass2.0-Ascend/docs/.multi-die-ow7apbe7/die0.jsonl",
+        "prompt_count": 128,
+        "per_shard_limit": null,
+        "group_size": 8,
+        "completions": 1024,
+        "generated_tokens": 79829,
+        "wall_seconds": 32.755098558962345,
+        "decode_seconds": 12.463213553884998,
+        "generation_seconds": 28.089731436106376,
+        "decode_tokens_per_second": 6405.169874916885,
+        "end_to_end_tokens_per_second": 2841.9282036063996,
+        "wall_tokens_per_second": 2437.1472995662057,
+        "batch_size": 256,
+        "max_new_tokens": 128,
+        "temperature": 0.8,
+        "top_p": 0.95,
+        "native_bf16": true,
+        "fp32_prefill": true,
+        "prefill_dtype": "float32",
+        "fp32_lm_head": false,
+        "fp32_norm_head": false,
+        "eos_token_id": [
+          0,
+          36801
+        ],
+        "batches": [
+          {
+            "batch_index": 0,
+            "batch_size": 256,
+            "decode_steps": 128,
+            "generated": 20365,
+            "decode_seconds": 4.1572337409015745,
+            "generation_seconds": 7.593589734053239,
+            "prefill_seconds": 3.4363559931516647,
+            "graph_captures": 2,
+            "graph_replays": 127,
+            "decode_tokens_per_second": 4898.690155339561,
+            "end_to_end_tokens_per_second": 2681.8673003459394,
+            "early_stopped": false
+          },
+          {
+            "batch_index": 1,
+            "batch_size": 256,
+            "decode_steps": 128,
+            "generated": 20543,
+            "decode_seconds": 2.713905108976178,
+            "generation_seconds": 5.0229205649811774,
+            "prefill_seconds": 2.3090154560049996,
+            "graph_captures": 0,
+            "graph_replays": 127,
+            "decode_tokens_per_second": 7569.535107198298,
+            "end_to_end_tokens_per_second": 4089.851657862517,
+            "early_stopped": false
+          },
+          {
+            "batch_index": 2,
+            "batch_size": 256,
+            "decode_steps": 128,
+            "generated": 20444,
+            "decode_seconds": 2.809518184978515,
+            "generation_seconds": 10.780271950061433,
+            "prefill_seconds": 7.970753765082918,
+            "graph_captures": 0,
+            "graph_replays": 127,
+            "decode_tokens_per_second": 7276.692533725793,
+            "end_to_end_tokens_per_second": 1896.4271119230436,
+            "early_stopped": false
+          },
+          {
+            "batch_index": 3,
+            "batch_size": 256,
+            "decode_steps": 128,
+            "generated": 18477,
+            "decode_seconds": 2.7825565190287307,
+            "generation_seconds": 4.692949187010527,
+            "prefill_seconds": 1.910392667981796,
+            "graph_captures": 0,
+            "graph_replays": 127,
+            "decode_tokens_per_second": 6640.296387025237,
+            "end_to_end_tokens_per_second": 3937.1830513618033,
+            "early_stopped": false
+          }
+        ]
+      }
+    ]
+  },
+  "projected_6die_rollout": {
+    "decode_tokens_per_second": 38431.01924950131,
+    "end_to_end_tokens_per_second": 17051.569221638398,
+    "speedup_vs_track_a_6die_eager_4500": 3.789237604808533
+  },
+  "extra_info_directories": [],
+  "passed": true
+}
