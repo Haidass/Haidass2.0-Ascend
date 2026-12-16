@@ -18,18 +18,18 @@ Single-node multi-NPU training and inference optimization library for **Haidass 
 
 All kernels below are compiled natively with `ccec`/`bisheng` (`csrc/ascendc/haidass_kernels.cpp`) into `haidass_ascend_c.so` and live-verified on physical Atlas 800T A3 (`npu:0`, FP32 strict parity gates).
 
-### 1. Native Ascend C Kernel & Training Benchmarks ([PR #1 JSON](docs/ascendc_pr1_bench.json) · [PR #10 Trainable N-gram JSON](docs/ascendc_pr10_ngram_bwd.json) · [PR #18 51.2K Head-Gate JSON](docs/ascendc_pr18_head_gate_50k.json) · [PR #19 53.2K Wide-Tile JSON](docs/ascendc_pr19_vector_fwd_bwd.json) · [PR #20 53.6K 6-Row Bwd JSON](docs/ascendc_pr20_bwd_accel.json))
+### 1. Native Ascend C Kernel & Training Benchmarks ([PR #1 JSON](docs/ascendc_pr1_bench.json) · [PR #10 Trainable N-gram JSON](docs/ascendc_pr10_ngram_bwd.json) · [PR #19 53.2K Wide-Tile JSON](docs/ascendc_pr19_vector_fwd_bwd.json) · [PR #20 53.6K 6-Row Bwd JSON](docs/ascendc_pr20_bwd_accel.json) · [PR #21 55.9K Mid-Train & Transplant JSON](docs/ascendc_pr21_midtrain_transplant.json))
 
-| Kernel / Workload | Shape | PyTorch Eager | Native Ascend C (PR #11–#20) | Speedup / Savings | Parity Gate |
+| Kernel / Workload | Shape | PyTorch Eager | Native Ascend C (PR #11–#21) | Speedup / Savings | Parity Gate |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **`haidass_ngram_lookup_ascendc`** (binary search + gather) | `B=256`, `210.9K` bigrams + `23.4K` trigrams | `414.31 µs` | **`25.93 µs`** | **`15.98×`** | `max_abs_diff = 0.0` (bit-exact; odd-tail 1/3/17/257 `0.0`) |
 | **`haidass_packed_qkv_post_ascendc`** (packed fwd micro) | `B=2, T=32` | `613.09 µs` | **`78.52 µs`** | **`7.81×`** | `max_abs_diff = 4.77e-7`, `v0_diff = 0.0` |
 | **`haidass_decode_qkv_post_ascendc`** (decode QKV micro) | `B=4, T=1` | `610.32 µs` | **`122.75 µs`** | **`4.97×`** | `max_abs_diff = 7.15e-7`, `v0_diff = 0.0` |
 | **`haidass_residual_rms_norm_train`** (62-call fwd+bwd) | `N=16,384, D=512` (PR #15) | `20.74 ms` | **`13.94 ms`** | **`1.487×` (`-32.8%`)** | `d_sum_cos = 1.0`, `d_w_cos = 1.0` (`0/20` stress fails) |
 | **Wide-Tile `head_gate` + 6-Row `packed_qkv_post` Bwd (PR #19–#20)** | `B=8, T=2048` (`31` layers, `micro=8`) | — | **`head_gate` `-49.9%` fwd · `packed_qkv` bwd `69.85 ms`** | **Step `323.87 ms`** | `global_grad_cos = 0.999882`, 20/20 exact |
-| **PR #20 1-Die Trainable N-gram (`micro=4`, `T=2048`)** | `ce_chunk=2048` + fused `grad_clip` (`--use-ascendc --fused-adamw`) | `31,876 tok/s` (`18.49 GiB`) | **`44,161 tok/s`** (**`11.10 GiB`**) | **`+38.5%` tok/s · `-40.0%` HBM (`-7.39 GiB`)** | **`loss_diff = 9.33e-5`** (`0` `507035` errors) |
-| **PR #20 1-Die Trainable N-gram (`micro=8`, `T=2048`)** | Full step `326.05 → 323.87 ms` (`packed_qkv` bwd `-4.17%`) | `36,732 tok/s` (`33.76 GiB`) | **`50,806 tok/s`** (**`17.99 GiB`**) | **`+59.4%` vs eager `micro=4` · `-46.7%` HBM** | **`ngram_grad_cos = 0.999910`** (344/344 finite) |
-| **PR #20 1-Die Trainable N-gram (`micro=16`, `T=2048`)** | 4× batch, single die (projected `~858K tok/s` on 16 dies) | — (OOM/excessive) | **`53,597 tok/s`** (**`30.90 GiB`**) | **`+68.1%` (`1.681×`) single-die vs eager `micro=4`** | `2.86 GiB` less HBM than eager `m=8` |
+| **PR #20 1-Die Trainable N-gram (`micro=4 / 8 / 16`, `T=2048`)** | `ce_chunk=2048` + fused `grad_clip` (`--use-ascendc --fused-adamw`) | `31,876` / `36,732` tok/s | **`44,161` / `50,806` / `53,597 tok/s`** | **`+38.5%` to `+68.1%` vs eager `m=4`** | `loss_diff = 9.33e-5`, `ngram_grad_cos = 0.999910` |
+| **PR #21 1-Die Mid-Training Scale (`micro=24 / 32`, `T=2048`)** | Trainable N-gram (`43.75` / `56.18 GiB` on 64 GiB die) | — (OOM) | **`54,977` / `55,881 tok/s`** | **`+75.3%` (`1.753×`) single-die vs eager `m=4`** | Projected `~894K tok/s` across 16 dies (`0` `507035`) |
+| **PR #21 Full-Token Causal LM + `transplant_ngram.py` (`micro=32`)** | All-token loss (`ce_chunk=1024`, `56.40 GiB`) + 234K table transplant | — | **`54,482 tok/s`** · lookup diff **`0.0`** | **10B mid-train in ~3.1h on 16 dies** | `global_grad_cos = 0.999912`, `344/344` finite |
 | **Live 6-Die HCCL DDP Production Benchmark (`T=2048`)** | Track A real SFT6/SFT7/SFT8 (`eager m=4` vs `ascendc m=8`) | `179,798 tok/s` (`17.80 GiB`) | **`252,514 tok/s`** (**`16.12 GiB`**) | **`1.404×` (`+40.4%`) · `-9.5%` HBM** | **203M+ tokens trained live @ `247–249K tok/s`, `95%` AICore!** |
 
 ### 2. End-to-End Single-Die `ACLGraph` + Native Ascend C Decode & Production GRPO Engine ([PR #8 Decode JSON](docs/ascendc_pr8_decode_bench.json) · [PR #12 GRPO JSON](docs/ascendc_pr12_grpo_engine.json) · [PR #13 Shared-Prefix Prefill JSON](docs/ascendc_pr13_shared_prefill.json) · [PR #14 Single-Graph Decode JSON](docs/ascendc_pr14_rollout_decode_opt.json))

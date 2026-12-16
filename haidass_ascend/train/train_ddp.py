@@ -73,12 +73,13 @@ def dump(p,o):
     tmp.replace(p)
 
 class Packed(torch.nn.Module):
-    def __init__(self,model,device,use_ascendc=False,ce_chunk=2048):
+    def __init__(self,model,device,use_ascendc=False,ce_chunk=2048,lm_loss_all_tokens=False):
         super().__init__()
         self.model=model
         self.device=device
         self.use_ascendc=use_ascendc
         self.ce_chunk=ce_chunk
+        self.lm_loss_all_tokens=lm_loss_all_tokens
         self.profile=None
         self.layer0_value_mix=torch.tensor([1.,0.],device=device)
         ng=model.model.ngram
@@ -93,6 +94,8 @@ class Packed(torch.nn.Module):
         self.model.to(device)
     def batch(self,x,y,b):
         assert b[:,0].all() and (y[b]==-100).all()
+        if self.lm_loss_all_tokens:
+            y=torch.where((x!=self.model.config.pad_token_id)&~b,x,-100)
         pos=torch.arange(x.size(1))[None,:].expand_as(x)
         pos=pos-torch.where(b,pos,0).cummax(1).values
         ends=tuple(b.flatten().nonzero().flatten().tolist()[1:]+[x.numel()])
@@ -256,7 +259,7 @@ def ascendc_parity(model,path,dev,args):
     eager_batch=path.batch(x,y,b)
     path.use_ascendc=True
     native_batch=path.batch(x,y,b)
-    weight=int((y[:,1:]!=-100).sum())
+    weight=int((native_batch[3]!=-100).sum())
     started=time.perf_counter()
     path.use_ascendc=False
     with torch.autocast('npu',dtype=torch.bfloat16):
@@ -298,6 +301,7 @@ def ascendc_parity(model,path,dev,args):
         checkpoint=str(checkpoint),checkpoint_sha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
         data_root=str(root),data_manifest_sha256=hashlib.sha256((root/'manifest.json').read_bytes()).hexdigest(),
         batch=args.micro,tokens=x.size(1),documents_per_sequence=b.sum(1).tolist(),target_tokens=weight,
+        lm_loss_all_tokens=args.lm_loss_all_tokens,
         dtype='Native BF16 Ascend C I/O with FP32 UB compute',eager_loss=eager_loss.item(),
         ascendc_loss=native_loss.item(),loss_abs_diff=loss_diff,loss_tolerance=1e-3,
         global_grad_cosine=global_cosine,global_grad_tolerance=.9998,
@@ -323,7 +327,8 @@ def main():
     parser.add_argument('--seconds',type=int,default=120)
     parser.add_argument('--lr',type=float,default=2e-5)
     parser.add_argument('--save',type=int,default=250)
-    parser.add_argument('--ngram-lr-scale',type=float,choices=[0.,.1],default=0.)
+    parser.add_argument('--ngram-lr-scale',type=float,choices=[0.,.1,1.],default=0.)
+    parser.add_argument('--lm-loss-all-tokens',action='store_true')
     parser.add_argument('--use-ascendc',action='store_true')
     parser.add_argument('--fused-adamw',action=argparse.BooleanOptionalAction,default=None)
     parser.add_argument('--ce-chunk',type=int,default=2048)
@@ -345,7 +350,7 @@ def main():
     checkpoint=args.checkpoint
     if checkpoint and Path(checkpoint).is_dir():checkpoint=str(Path(checkpoint)/'model.safetensors')
     model=build(ckpt=checkpoint)
-    path=Packed(model,dev,args.use_ascendc,args.ce_chunk)
+    path=Packed(model,dev,args.use_ascendc,args.ce_chunk,args.lm_loss_all_tokens)
     if args.ngram_lr_scale:
         assert os.environ.get('JOB')=='v2-sft0-lr8e5-ngunfreeze'
         model.model.ngram.table.requires_grad_(True)
@@ -403,6 +408,9 @@ def train(args,rank,world,model,path,dev):
     if not args.fused_adamw:options['fused']=True
     opt=optimizer(groups,**options)
     x,y,b,targets,useful=corpus(args.data_root)
+    if args.lm_loss_all_tokens:
+        pad=model.config.pad_token_id
+        targets=((x[:,1:]!=pad)&~b[:,1:]).sum(1)
     batch=world*args.micro
     steps=math.ceil(len(x)/batch);warmup=max(1,round(steps*.04))
     warm=args.warmup_steps if bench else 0
@@ -493,6 +501,7 @@ def train(args,rank,world,model,path,dev):
         fused_adamw=args.fused_adamw,optimizer=optimizer.__name__,ce_chunk=args.ce_chunk,grad_clip=args.grad_clip,
         checkpoint=args.checkpoint or str(BASE/'model.safetensors'),data_root=args.data_root,
         table_frozen=not table.requires_grad,ngram_lr_scale=args.ngram_lr_scale,
+        lm_loss_all_tokens=args.lm_loss_all_tokens,
         optimizer_steps=i+1,trainable_tensors=len(params),
         finite_step_records=all(row['finite'] for row in measured_records),
         ngram_max_change=max(ngram_changes) if ngram_changes else None,

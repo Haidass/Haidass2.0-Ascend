@@ -550,3 +550,20 @@ Cleanup verified **0** `extra-info/` directories, **0** `docs/.multi-die-*` path
 - **Micro-8 Hardware Event Profile**: `packed_qkv_post` backward `72.89 → 69.85 ms` (**-4.17%**) and total `111.88 → 108.77 ms` (**-2.78%**); full step `326.05 → 323.87 ms` (**-0.67%**). Isolated packed backward improved `2.2693 → 2.1660 ms/layer` (**-4.56%**).
 - **MLP Diagnosis**: Native-operator probing found contiguous intermediates. Across 31 layers, backward sub-costs were approximately **13.41 ms gate/up projection**, **12.45 ms down projection**, and **9.00 ms SwiGLU derivative**. The 3.3× forward/backward ratio is dominated by the two backward projection GEMMs and SwiGLU derivative; no cast, chunk-copy, or layout-copy hotspot was observed.
 - **Report**: `docs/ascendc_pr20_bwd_accel.json` (`status: passed`, `verified: true`). Cleanup verified **0** `export_only_prof_dir`, **0** `__pycache__`, **0** `extra-info/`, **0** `docs/.multi-die-*`, **0** JSONL files under `docs/`, and **0** `/tmp/haidass-pr20-*` directories.
+
+
+## PR #21 — Mid-Training `micro=24/32` Scaling and Native N-gram Transplantation
+
+- **Training modes**: `train_ddp.py` now accepts `ngram_lr_scale=1.0` and `--lm-loss-all-tokens`. Full-token mode supervises every causally predictable non-pad token while masking document starts. All runs used physical Die 0 only, `ASCEND_RT_VISIBLE_DEVICES=0`, `127.0.0.1:29521`, synchronous foreground execution, `--use-ascendc --fused-adamw`, `T=2048`, and 2 warmup + 10 measured steps.
+- **Assistant-span throughput / peak allocated HBM**:
+
+| Micro | `ngram_lr_scale=1.0`, CE 2048 | `ngram_lr_scale=0.1`, CE 2048 |
+|---:|---:|---:|
+| 16 | **53,664.3647 tok/s / 30.9047 GiB** | 53,610.3771 tok/s / 30.9047 GiB |
+| 24 | **54,977.2644 tok/s / 43.7526 GiB** | 54,927.0115 tok/s / 43.7526 GiB |
+| 32 | **55,826.3119 tok/s / 56.1846 GiB** | 55,880.9302 tok/s / 56.1846 GiB |
+
+  `micro=32`, LR 1.0 with `ce_chunk=1024` measured **55,764.2792 tok/s / 55.6924 GiB**, saving **0.4922 GiB** versus CE 2048. Full-token `micro=32`, CE 1024 measured **54,482.2646 tok/s / 56.3979 GiB**.
+- **Full-token eager/native parity (`micro=8`)**: eager loss **1.7140893936**, Ascend C loss **1.7138392925**, absolute difference **2.5010108948e-4**, global gradient cosine **0.9999121428**, trainable-table gradient cosine **0.9999112487**, all **344/344** gradients finite.
+- **Transplant engine**: `haidass_ascend/tools/transplant_ngram.py` supports uint16/int32 `.npy`/`.npz` shards and JSONL + `tokenizer.json`, exact config-sized frequency tables, 70/30 Chinese/English quotas, `zero` / `embed_mean` / `gaussian` initialization, retained-key row copying, OOV preservation/zeroing, atomic safetensors output, and importable structural/NPU verification. The 402,700-token synthetic gate produced exactly **210,938 bigrams + 23,437 trigrams**, rows **1..234,375**, **343/343** bit-exact backbone tensors, **35/35** bit-exact retained rows, and Chinese bigram hit rate **0.0% → 100.0%**. Ascend C lookup versus PyTorch `HaidassNGram.forward` had **`max_abs_diff = 0.0`**.
+- **Five-step transplanted-checkpoint smoke**: trainable table at LR scale 1.0, full-token loss, **0 NaN/Inf**, finite saved table, maximum table update **5.3225085e-5**, and **0 CANN `507035` errors** across PR #21 logs. The reusable synthetic + hardware gate is `haidass_ascend/bench/bench_pr21_transplant.py`; complete measurements are in `docs/ascendc_pr21_midtrain_transplant.json`.
