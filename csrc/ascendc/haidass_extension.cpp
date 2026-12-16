@@ -345,22 +345,24 @@ std::vector<at::Tensor> PackedQkvPostFwd(
     at::Tensor qOutput = at::empty({rows, 8, 64}, raw.options());
     at::Tensor kOutput = at::empty({rows, 8, 64}, raw.options());
     at::Tensor vOutput = at::empty({rows, 8, 64}, raw.options());
+    at::Tensor invRms = at::empty({rows, 16}, canon.options());
     LaunchPackedQkvPostFwd(
         raw.data_ptr(), canon.data_ptr(), qNorm.data_ptr(), kNorm.data_ptr(),
         cos.data_ptr(), sin.data_ptr(), v0.data_ptr(), valueMix.data_ptr(),
         m1.data_ptr(), m2.data_ptr(), qOutput.data_ptr(), kOutput.data_ptr(),
-        vOutput.data_ptr(), rows, tokens, static_cast<float>(eps), firstLayer,
+        vOutput.data_ptr(), invRms.data_ptr(), rows, tokens, static_cast<float>(eps), firstLayer,
         c10_npu::getCurrentNPUStream(raw.device().index()).stream());
-    return {qOutput, kOutput, vOutput};
+    return {qOutput, kOutput, vOutput, invRms};
 }
 
 std::vector<at::Tensor> PackedQkvPostBwd(
     at::Tensor raw, at::Tensor canon, at::Tensor qNorm, at::Tensor kNorm,
-    at::Tensor cos, at::Tensor sin, at::Tensor v0, at::Tensor valueMix,
+    at::Tensor cos, at::Tensor sin, at::Tensor v0, at::Tensor invRms, at::Tensor valueMix,
     at::Tensor m1, at::Tensor m2, at::Tensor gradQ, at::Tensor gradK,
     at::Tensor gradV, double eps, bool firstLayer)
 {
     CheckQkvArguments(raw, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2);
+    CheckFloat(invRms, "inv_rms");
     CheckFloat(gradQ, "grad_q");
     CheckFloat(gradK, "grad_k");
     CheckFloat(gradV, "grad_v");
@@ -372,6 +374,7 @@ std::vector<at::Tensor> PackedQkvPostBwd(
     const uint32_t batch = raw.size(0);
     const uint32_t tokens = raw.size(1);
     const uint32_t rows = batch * tokens;
+    TORCH_CHECK(invRms.numel() == rows * 16, "inv_rms must contain 16 values per row");
     const uint32_t blocks = HaidassBlockCount(rows);
     at::Tensor dRaw = at::empty_like(raw);
     at::Tensor dCanon = at::empty_like(canon);
@@ -383,7 +386,7 @@ std::vector<at::Tensor> PackedQkvPostBwd(
     at::Tensor partials = at::empty({blocks, 5640}, raw.options());
     LaunchPackedQkvPostBwd(
         raw.data_ptr(), canon.data_ptr(), qNorm.data_ptr(), kNorm.data_ptr(),
-        cos.data_ptr(), sin.data_ptr(), v0.data_ptr(), valueMix.data_ptr(),
+        cos.data_ptr(), sin.data_ptr(), v0.data_ptr(), invRms.data_ptr(), valueMix.data_ptr(),
         m1.data_ptr(), m2.data_ptr(), gradQ.data_ptr(), gradK.data_ptr(), gradV.data_ptr(),
         dRaw.data_ptr(),
         dCanon.data_ptr(), dQNorm.data_ptr(), dKNorm.data_ptr(),
@@ -407,22 +410,24 @@ std::vector<at::Tensor> PackedQkvPostFwdBf16(
     at::Tensor qOutput = at::empty({rows, 8, 64}, raw.options());
     at::Tensor kOutput = at::empty({rows, 8, 64}, raw.options());
     at::Tensor vOutput = at::empty({rows, 8, 64}, raw.options());
+    at::Tensor invRms = at::empty({rows, 16}, canon.options());
     LaunchPackedQkvPostFwdBf16(
         raw.data_ptr(), canon.data_ptr(), qNorm.data_ptr(), kNorm.data_ptr(),
         cos.data_ptr(), sin.data_ptr(), v0.data_ptr(), valueMix.data_ptr(),
         m1.data_ptr(), m2.data_ptr(), qOutput.data_ptr(), kOutput.data_ptr(),
-        vOutput.data_ptr(), rows, tokens, static_cast<float>(eps), firstLayer,
+        vOutput.data_ptr(), invRms.data_ptr(), rows, tokens, static_cast<float>(eps), firstLayer,
         c10_npu::getCurrentNPUStream(raw.device().index()).stream());
-    return {qOutput, kOutput, vOutput};
+    return {qOutput, kOutput, vOutput, invRms};
 }
 
 std::vector<at::Tensor> PackedQkvPostBwdBf16(
     at::Tensor raw, at::Tensor canon, at::Tensor qNorm, at::Tensor kNorm,
-    at::Tensor cos, at::Tensor sin, at::Tensor v0, at::Tensor valueMix,
+    at::Tensor cos, at::Tensor sin, at::Tensor v0, at::Tensor invRms, at::Tensor valueMix,
     at::Tensor m1, at::Tensor m2, at::Tensor gradQ, at::Tensor gradK,
     at::Tensor gradV, double eps, bool firstLayer)
 {
     CheckPackedQkvArgumentsBf16(raw, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2);
+    CheckFloat(invRms, "inv_rms");
     CheckBfloat16(gradQ, "grad_q");
     CheckBfloat16(gradK, "grad_k");
     CheckBfloat16(gradV, "grad_v");
@@ -434,6 +439,7 @@ std::vector<at::Tensor> PackedQkvPostBwdBf16(
     const uint32_t batch = raw.size(0);
     const uint32_t tokens = raw.size(1);
     const uint32_t rows = batch * tokens;
+    TORCH_CHECK(invRms.numel() == rows * 16, "inv_rms must contain 16 values per row");
     const uint32_t blocks = HaidassBlockCount(rows);
     at::Tensor dRaw = at::empty_like(raw);
     at::Tensor dCanon = at::empty_like(canon);
@@ -445,7 +451,7 @@ std::vector<at::Tensor> PackedQkvPostBwdBf16(
     at::Tensor partials = at::empty({blocks, 5640}, canon.options());
     LaunchPackedQkvPostBwdBf16(
         raw.data_ptr(), canon.data_ptr(), qNorm.data_ptr(), kNorm.data_ptr(),
-        cos.data_ptr(), sin.data_ptr(), v0.data_ptr(), valueMix.data_ptr(),
+        cos.data_ptr(), sin.data_ptr(), v0.data_ptr(), invRms.data_ptr(), valueMix.data_ptr(),
         m1.data_ptr(), m2.data_ptr(), gradQ.data_ptr(), gradK.data_ptr(), gradV.data_ptr(),
         dRaw.data_ptr(),
         dCanon.data_ptr(), dQNorm.data_ptr(), dKNorm.data_ptr(),

@@ -1049,18 +1049,27 @@ extern "C" __global__ __aicore__ void haidass_decode_qkv_post_kernel(
     op.Process();
 }
 
-constexpr uint32_t PACKED_FWD_TILE_ROWS = 8;
-constexpr uint32_t PACKED_FWD_OUT_ROWS = 4;
+constexpr uint32_t PACKED_FWD_OUT_ROWS = 2;
 
 template <typename T>
 class PackedQkvForwardKernel {
-    static constexpr uint32_t TILE_ROWS = sizeof(T) == 2 ? 4 : PACKED_FWD_TILE_ROWS;
-    static constexpr uint32_t OUT_ROWS = sizeof(T) == 2 ? 2 : PACKED_FWD_OUT_ROWS;
+    static constexpr uint32_t TILE_ROWS = sizeof(T) == 2 ? 8 : 4;
+    static constexpr uint32_t OUT_ROWS = PACKED_FWD_OUT_ROWS;
+    // Live UB: BF16=141824 B; FP32=126208 B, including all queues and staging buffers.
+    static constexpr uint32_t UB_BYTES =
+        2 * TILE_ROWS * QKV_WIDTH * sizeof(T) +
+        2 * OUT_ROWS * QKV_WIDTH * sizeof(float) +
+        2 * 2 * TILE_ROWS * ROPE_HALF * sizeof(float) +
+        OUT_ROWS * VALUE_WIDTH * sizeof(float) +
+        (3 * QKV_WIDTH + 2 * VALUE_WIDTH + 3 * QKV_WIDTH + QKV_WIDTH) * sizeof(float) +
+        TILE_ROWS * 2 * 8 * sizeof(float) +
+        (sizeof(T) == 2 ? (OUT_ROWS * QKV_WIDTH + TILE_ROWS * VALUE_WIDTH) * sizeof(T) : 0);
+    static_assert(UB_BYTES <= 160 * 1024, "packed QKV forward UB exceeds 160 KiB");
 public:
     __aicore__ inline void Init(
         GM_ADDR raw, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm, GM_ADDR cos,
         GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
-        GM_ADDR qOutput, GM_ADDR kOutput, GM_ADDR vOutput,
+        GM_ADDR qOutput, GM_ADDR kOutput, GM_ADDR vOutput, GM_ADDR invRmsOutput,
         uint32_t rows, float eps, bool firstLayer)
     {
         rawGm.SetGlobalBuffer((__gm__ T*)raw);
@@ -1076,24 +1085,26 @@ public:
         qOutputGm.SetGlobalBuffer((__gm__ T*)qOutput);
         kOutputGm.SetGlobalBuffer((__gm__ T*)kOutput);
         vOutputGm.SetGlobalBuffer((__gm__ T*)vOutput);
+        invRmsGm.SetGlobalBuffer((__gm__ float*)invRmsOutput);
         this->rows = rows;
         this->eps = eps;
         this->firstLayer = firstLayer;
-        pipe.InitBuffer(rawQueue, 2, TILE_ROWS * QKV_WIDTH * sizeof(float));
+        pipe.InitBuffer(rawQueue, 2, TILE_ROWS * QKV_WIDTH * sizeof(T));
         pipe.InitBuffer(outputQueue, 2, OUT_ROWS * QKV_WIDTH * sizeof(float));
         pipe.InitBuffer(cosQueue, 2, TILE_ROWS * ROPE_HALF * sizeof(float));
         pipe.InitBuffer(sinQueue, 2, TILE_ROWS * ROPE_HALF * sizeof(float));
-        pipe.InitBuffer(v0Queue, 1, TILE_ROWS * VALUE_WIDTH * sizeof(float));
+        pipe.InitBuffer(v0Buffer, OUT_ROWS * VALUE_WIDTH * sizeof(float));
         pipe.InitBuffer(canonBuffer, QKV_WIDTH * 3 * sizeof(float));
         pipe.InitBuffer(qNormBuffer, VALUE_WIDTH * sizeof(float));
         pipe.InitBuffer(kNormBuffer, VALUE_WIDTH * sizeof(float));
+        pipe.InitBuffer(rawFloatBuffer, 3 * QKV_WIDTH * sizeof(float));
+        pipe.InitBuffer(workBuffer, QKV_WIDTH * sizeof(float));
+        pipe.InitBuffer(invRmsBuffer, TILE_ROWS * 2 * 8 * sizeof(float));
         if constexpr (sizeof(T) == 2) {
-            pipe.InitBuffer(rawInputBuffer, TILE_ROWS * QKV_WIDTH * sizeof(bfloat16_t));
             pipe.InitBuffer(outputInputBuffer, OUT_ROWS * QKV_WIDTH * sizeof(bfloat16_t));
             pipe.InitBuffer(v0InputBuffer, TILE_ROWS * VALUE_WIDTH * sizeof(bfloat16_t));
-            pipe.InitBuffer(prefixBuffer, 2 * QKV_WIDTH * sizeof(float));
         }
-        prefixEvent = static_cast<event_t>(pipe.FetchEventID(HardEvent::MTE2_V));
+        copyEvent = static_cast<event_t>(pipe.FetchEventID(HardEvent::MTE2_V));
     }
 
     __aicore__ inline void Process()
@@ -1111,13 +1122,11 @@ public:
         if (start >= rows) {
             return;
         }
-        CopyIn(start, TileCount(start));
         while (true) {
-            const uint32_t next = start + GetBlockNum() * TILE_ROWS;
-            if (next < rows) {
-                CopyIn(next, TileCount(next));
-            }
+            InitializePrefix(start);
+            CopyIn(start, TileCount(start));
             Compute(start, TileCount(start), canonLocal, qNorm, kNorm, mix0, mix1);
+            const uint32_t next = start + GetBlockNum() * TILE_ROWS;
             if (next >= rows) {
                 break;
             }
@@ -1131,23 +1140,43 @@ private:
         return rows - start < TILE_ROWS ? rows - start : TILE_ROWS;
     }
 
+    __aicore__ inline void InitializePrefix(uint32_t start)
+    {
+        if (start == 0) {
+            return;
+        }
+        LocalTensor<float> rawFloat = rawFloatBuffer.Get<float>();
+        const uint32_t count = start >= 2 ? 2 : 1;
+        if constexpr (sizeof(T) == 2) {
+            LocalTensor<bfloat16_t> input = v0InputBuffer.Get<bfloat16_t>();
+            DataCopy(input, rawGm[(uint64_t)(start - count) * QKV_WIDTH], count * QKV_WIDTH);
+            SetFlag<HardEvent::MTE2_V>(copyEvent);
+            WaitFlag<HardEvent::MTE2_V>(copyEvent);
+            for (uint32_t index = 0; index < count; ++index) {
+                const uint32_t row = start - count + index;
+                Cast(rawFloat[(row % 3) * QKV_WIDTH], input[index * QKV_WIDTH],
+                     RoundMode::CAST_NONE, QKV_WIDTH);
+            }
+        } else {
+            for (uint32_t index = 0; index < count; ++index) {
+                const uint32_t row = start - count + index;
+                DataCopy(rawFloat[(row % 3) * QKV_WIDTH],
+                         rawGm[(uint64_t)row * QKV_WIDTH], QKV_WIDTH);
+            }
+            SetFlag<HardEvent::MTE2_V>(copyEvent);
+            WaitFlag<HardEvent::MTE2_V>(copyEvent);
+        }
+        PipeBarrier<PIPE_ALL>();
+    }
+
     __aicore__ inline void CopyIn(uint32_t start, uint32_t count)
     {
-        LocalTensor<float> rawLocal = rawQueue.AllocTensor<float>();
+        LocalTensor<T> rawLocal = rawQueue.AllocTensor<T>();
         LocalTensor<float> cosLocal = cosQueue.AllocTensor<float>();
         LocalTensor<float> sinLocal = sinQueue.AllocTensor<float>();
-        if constexpr (sizeof(T) == 2) {
-            LocalTensor<bfloat16_t> input = rawInputBuffer.Get<bfloat16_t>();
-            DataCopy(input, rawGm[(uint64_t)start * QKV_WIDTH], count * QKV_WIDTH);
-            DataCopy(cosLocal, cosGm[(uint64_t)start * ROPE_HALF], count * ROPE_HALF);
-            DataCopy(sinLocal, sinGm[(uint64_t)start * ROPE_HALF], count * ROPE_HALF);
-            PipeBarrier<PIPE_ALL>();
-            Cast(rawLocal, input, RoundMode::CAST_NONE, count * QKV_WIDTH);
-        } else {
-            DataCopy(rawLocal, rawGm[(uint64_t)start * QKV_WIDTH], count * QKV_WIDTH);
-            DataCopy(cosLocal, cosGm[(uint64_t)start * ROPE_HALF], count * ROPE_HALF);
-            DataCopy(sinLocal, sinGm[(uint64_t)start * ROPE_HALF], count * ROPE_HALF);
-        }
+        DataCopy(rawLocal, rawGm[(uint64_t)start * QKV_WIDTH], count * QKV_WIDTH);
+        DataCopy(cosLocal, cosGm[(uint64_t)start * ROPE_HALF], count * ROPE_HALF);
+        DataCopy(sinLocal, sinGm[(uint64_t)start * ROPE_HALF], count * ROPE_HALF);
         rawQueue.EnQue(rawLocal);
         cosQueue.EnQue(cosLocal);
         sinQueue.EnQue(sinLocal);
@@ -1157,85 +1186,57 @@ private:
         uint32_t start, uint32_t count, LocalTensor<float> canonLocal,
         LocalTensor<float> qNorm, LocalTensor<float> kNorm, float mix0, float mix1)
     {
-        LocalTensor<float> rawLocal = rawQueue.DeQue<float>();
+        LocalTensor<T> rawLocal = rawQueue.DeQue<T>();
         LocalTensor<float> cosLocal = cosQueue.DeQue<float>();
         LocalTensor<float> sinLocal = sinQueue.DeQue<float>();
-        LocalTensor<float> v0Local = rawLocal;
-        if (!firstLayer) {
-            v0Local = v0Queue.AllocTensor<float>();
-            if constexpr (sizeof(T) == 2) {
-                LocalTensor<bfloat16_t> input = v0InputBuffer.Get<bfloat16_t>();
-                DataCopy(input, v0Gm[(uint64_t)start * VALUE_WIDTH], count * VALUE_WIDTH);
-                PipeBarrier<PIPE_ALL>();
-                Cast(v0Local, input, RoundMode::CAST_NONE, count * VALUE_WIDTH);
-            } else {
-                DataCopy(v0Local, v0Gm[(uint64_t)start * VALUE_WIDTH], count * VALUE_WIDTH);
-            }
-            v0Queue.EnQue(v0Local);
-            v0Local = v0Queue.DeQue<float>();
-        }
+        LocalTensor<float> rawFloat = rawFloatBuffer.Get<float>();
+        LocalTensor<float> v0Local = v0Buffer.Get<float>();
+        LocalTensor<float> work = workBuffer.Get<float>();
+        LocalTensor<float> invRms = invRmsBuffer.Get<float>();
         const uint32_t halves = (count + OUT_ROWS - 1) / OUT_ROWS;
         for (uint32_t half = 0; half < halves; ++half) {
             const uint32_t localBase = half * OUT_ROWS;
             const uint32_t rowBase = start + localBase;
             const uint32_t outCount = count - localBase < OUT_ROWS ?
                 count - localBase : OUT_ROWS;
-            LocalTensor<float> output = outputQueue.AllocTensor<float>();
-            LocalTensor<float> prefix = output;
-            if constexpr (sizeof(T) == 2) {
-                prefix = prefixBuffer.Get<float>();
-            }
-            if (localBase == 0 && rowBase >= 2) {
+            if (!firstLayer) {
                 if constexpr (sizeof(T) == 2) {
-                    LocalTensor<bfloat16_t> input = rawInputBuffer.Get<bfloat16_t>();
-                    DataCopy(input, rawGm[(uint64_t)(rowBase - 2) * QKV_WIDTH],
-                             2 * QKV_WIDTH);
-                    PipeBarrier<PIPE_ALL>();
-                    Cast(prefix, input, RoundMode::CAST_NONE, 2 * QKV_WIDTH);
+                    LocalTensor<bfloat16_t> input = v0InputBuffer.Get<bfloat16_t>();
+                    DataCopy(input, v0Gm[(uint64_t)rowBase * VALUE_WIDTH], outCount * VALUE_WIDTH);
+                    SetFlag<HardEvent::MTE2_V>(copyEvent);
+                    WaitFlag<HardEvent::MTE2_V>(copyEvent);
+                    Cast(v0Local, input, RoundMode::CAST_NONE, outCount * VALUE_WIDTH);
                 } else {
-                    DataCopy(output[2 * QKV_WIDTH], rawGm[(uint64_t)(rowBase - 2) * QKV_WIDTH],
-                             QKV_WIDTH);
-                    DataCopy(output[3 * QKV_WIDTH], rawGm[(uint64_t)(rowBase - 1) * QKV_WIDTH],
-                             QKV_WIDTH);
+                    DataCopy(v0Local, v0Gm[(uint64_t)rowBase * VALUE_WIDTH], outCount * VALUE_WIDTH);
+                    SetFlag<HardEvent::MTE2_V>(copyEvent);
+                    WaitFlag<HardEvent::MTE2_V>(copyEvent);
                 }
-                SetFlag<HardEvent::MTE2_V>(prefixEvent);
-                WaitFlag<HardEvent::MTE2_V>(prefixEvent);
             }
+            LocalTensor<float> output = outputQueue.AllocTensor<float>();
             for (uint32_t index = 0; index < outCount; ++index) {
                 const uint32_t localRow = localBase + index;
                 const uint32_t row = rowBase + index;
-                LocalTensor<float> current = rawLocal[localRow * QKV_WIDTH];
-                LocalTensor<float> previous1 = current;
-                LocalTensor<float> previous2 = current;
-                if (localRow > 0) {
-                    previous1 = rawLocal[(localRow - 1) * QKV_WIDTH];
-                } else if (row > 0) {
-                    previous1 = sizeof(T) == 2 ? prefix[QKV_WIDTH] : prefix[3 * QKV_WIDTH];
-                }
-                if (localRow > 1) {
-                    previous2 = rawLocal[(localRow - 2) * QKV_WIDTH];
-                } else if (rowBase >= 2) {
-                    if constexpr (sizeof(T) == 2) {
-                        previous2 = index == 0 ? prefix[0] : prefix[QKV_WIDTH];
-                    } else {
-                        previous2 = index == 0 ? prefix[2 * QKV_WIDTH] : prefix[3 * QKV_WIDTH];
-                    }
-                }
-                LocalTensor<float> work = index + 1 < OUT_ROWS ?
-                    output[(index + 1) * QKV_WIDTH] : rawLocal;
+                LocalTensor<float> current = rawFloat[(row % 3) * QKV_WIDTH];
                 if constexpr (sizeof(T) == 2) {
-                    work = index + 1 < OUT_ROWS ? output[(index + 1) * QKV_WIDTH] : prefix;
+                    Cast(current, rawLocal[localRow * QKV_WIDTH], RoundMode::CAST_NONE, QKV_WIDTH);
+                } else {
+                    Adds(current, rawLocal[localRow * QKV_WIDTH], 0.0f, QKV_WIDTH);
                 }
+                LocalTensor<float> previous1 = row > 0 ?
+                    rawFloat[((row - 1) % 3) * QKV_WIDTH] : current;
+                LocalTensor<float> previous2 = row > 1 ?
+                    rawFloat[((row - 2) % 3) * QKV_WIDTH] : current;
                 LocalTensor<float> result = output[index * QKV_WIDTH];
                 const float mask1 = m1Gm.GetValue(row);
                 const float mask2 = m2Gm.GetValue(row);
                 Combine(current, previous1, previous2, canonLocal, work, result, mask1, mask2);
                 NormalizeRope(result, qNorm, cosLocal[localRow * ROPE_HALF],
-                              sinLocal[localRow * ROPE_HALF], work, 0);
+                              sinLocal[localRow * ROPE_HALF], work, invRms[localRow * 16], 0);
                 NormalizeRope(result, kNorm, cosLocal[localRow * ROPE_HALF],
-                              sinLocal[localRow * ROPE_HALF], work, VALUE_WIDTH);
+                              sinLocal[localRow * ROPE_HALF], work, invRms[localRow * 16 + 8],
+                              VALUE_WIDTH);
                 if (!firstLayer) {
-                    LocalTensor<float> state = v0Local[localRow * VALUE_WIDTH];
+                    LocalTensor<float> state = v0Local[index * VALUE_WIDTH];
                     Muls(work, result[2 * VALUE_WIDTH], mix0, VALUE_WIDTH);
                     Muls(work[VALUE_WIDTH], state, mix1, VALUE_WIDTH);
                     Add(result[2 * VALUE_WIDTH], work, work[VALUE_WIDTH], VALUE_WIDTH);
@@ -1269,12 +1270,12 @@ private:
             }
             outputQueue.FreeTensor(copy);
         }
+        PipeBarrier<PIPE_ALL>();
+        DataCopy(invRmsGm[(uint64_t)start * 16], invRms, count * 16);
+        PipeBarrier<PIPE_ALL>();
         rawQueue.FreeTensor(rawLocal);
         cosQueue.FreeTensor(cosLocal);
         sinQueue.FreeTensor(sinLocal);
-        if (!firstLayer) {
-            v0Queue.FreeTensor(v0Local);
-        }
     }
 
     __aicore__ inline void Combine(
@@ -1299,7 +1300,7 @@ private:
     __aicore__ inline void NormalizeRope(
         LocalTensor<float> values, LocalTensor<float> weight,
         LocalTensor<float> cosLocal, LocalTensor<float> sinLocal,
-        LocalTensor<float> work, uint32_t offset)
+        LocalTensor<float> work, LocalTensor<float> invRms, uint32_t offset)
     {
         for (uint32_t head = 0; head < 8; ++head) {
             const uint32_t base = offset + head * HEAD_DIM;
@@ -1312,11 +1313,11 @@ private:
         Adds(work[VALUE_WIDTH + 8], work[VALUE_WIDTH + 8], eps, 8);
         Ln(work[VALUE_WIDTH + 16], work[VALUE_WIDTH + 8], 8);
         Muls(work[VALUE_WIDTH + 16], work[VALUE_WIDTH + 16], -0.5f, 8);
-        Exp(work[VALUE_WIDTH + 16], work[VALUE_WIDTH + 16], 8);
+        Exp(invRms, work[VALUE_WIDTH + 16], 8);
         PipeBarrier<PIPE_ALL>();
         for (uint32_t head = 0; head < 8; ++head) {
             const uint32_t base = offset + head * HEAD_DIM;
-            const float inverse = work.GetValue(VALUE_WIDTH + 16 + head);
+            const float inverse = invRms.GetValue(head);
             Muls(values[base], values[base], inverse, HEAD_DIM);
             Mul(values[base], values[base], weight[head * HEAD_DIM], HEAD_DIM);
         }
@@ -1337,40 +1338,40 @@ private:
 
     TPipe pipe;
     TQue<TPosition::VECIN, 2> rawQueue, cosQueue, sinQueue;
-    TQue<TPosition::VECIN, 1> v0Queue;
     TQue<TPosition::VECOUT, 2> outputQueue;
-    TBuf<TPosition::VECCALC> canonBuffer, qNormBuffer, kNormBuffer;
-    TBuf<TPosition::VECCALC> rawInputBuffer, outputInputBuffer, v0InputBuffer, prefixBuffer;
+    TBuf<TPosition::VECCALC> v0Buffer, canonBuffer, qNormBuffer, kNormBuffer;
+    TBuf<TPosition::VECCALC> rawFloatBuffer, workBuffer, invRmsBuffer;
+    TBuf<TPosition::VECCALC> outputInputBuffer, v0InputBuffer;
     GlobalTensor<T> rawGm, v0Gm, qOutputGm, kOutputGm, vOutputGm;
     GlobalTensor<float> canonGm, qNormGm, kNormGm, cosGm, sinGm;
-    GlobalTensor<float> valueMixGm, m1Gm, m2Gm;
+    GlobalTensor<float> valueMixGm, m1Gm, m2Gm, invRmsGm;
     uint32_t rows;
     float eps;
     bool firstLayer;
-    event_t prefixEvent;
+    event_t copyEvent;
 };
 
 extern "C" __global__ __aicore__ void haidass_packed_qkv_post_fwd_kernel(
     GM_ADDR raw, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm, GM_ADDR cos,
     GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
-    GM_ADDR qOutput, GM_ADDR kOutput, GM_ADDR vOutput,
+    GM_ADDR qOutput, GM_ADDR kOutput, GM_ADDR vOutput, GM_ADDR invRms,
     uint32_t rows, uint32_t tokens, float eps, uint32_t firstLayer)
 {
     PackedQkvForwardKernel<float> op;
     op.Init(raw, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2,
-            qOutput, kOutput, vOutput, rows, eps, firstLayer != 0);
+            qOutput, kOutput, vOutput, invRms, rows, eps, firstLayer != 0);
     op.Process();
 }
 
 extern "C" __global__ __aicore__ void haidass_packed_qkv_post_fwd_bf16_kernel(
     GM_ADDR raw, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm, GM_ADDR cos,
     GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
-    GM_ADDR qOutput, GM_ADDR kOutput, GM_ADDR vOutput,
+    GM_ADDR qOutput, GM_ADDR kOutput, GM_ADDR vOutput, GM_ADDR invRms,
     uint32_t rows, uint32_t tokens, float eps, uint32_t firstLayer)
 {
     PackedQkvForwardKernel<bfloat16_t> op;
     op.Init(raw, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2,
-            qOutput, kOutput, vOutput, rows, eps, firstLayer != 0);
+            qOutput, kOutput, vOutput, invRms, rows, eps, firstLayer != 0);
     op.Process();
 }
 
@@ -1779,10 +1780,21 @@ constexpr uint32_t PACKED_BWD_OUT_ROWS = 2;
 template <typename T>
 class PackedQkvBackwardTiledKernel {
     static constexpr uint32_t TILE_ROWS = PACKED_BWD_TILE_ROWS;
+    static constexpr uint32_t UB_BYTES =
+        2 * TILE_ROWS * QKV_WIDTH * sizeof(T) +
+        2 * PACKED_BWD_OUT_ROWS * QKV_WIDTH * sizeof(float) +
+        2 * TILE_ROWS * ROPE_HALF * sizeof(float) +
+        TILE_ROWS * VALUE_WIDTH * sizeof(float) +
+        (3 * QKV_WIDTH + QKV_WIDTH + 2 * VALUE_WIDTH + QKV_WIDTH +
+         QKV_BACKWARD_PARTIAL_WIDTH + QKV_WIDTH + 2 * HEAD_DIM + TILE_ROWS * 16 +
+         2 * QKV_WIDTH) * sizeof(float) +
+        (sizeof(T) == 2 ?
+         (PACKED_BWD_OUT_ROWS * QKV_WIDTH + TILE_ROWS * VALUE_WIDTH) * sizeof(T) : 0);
+    static_assert(UB_BYTES <= 160 * 1024, "packed QKV backward UB exceeds 160 KiB");
 public:
     __aicore__ inline void Init(
         GM_ADDR raw, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm, GM_ADDR cos,
-        GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
+        GM_ADDR sin, GM_ADDR v0, GM_ADDR invRms, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
         GM_ADDR gradQ, GM_ADDR gradK, GM_ADDR gradV,
         GM_ADDR dCombined, GM_ADDR dV0, GM_ADDR partials,
         uint32_t rows, float eps, bool firstLayer)
@@ -1794,6 +1806,7 @@ public:
         cosGm.SetGlobalBuffer((__gm__ float*)cos);
         sinGm.SetGlobalBuffer((__gm__ float*)sin);
         v0Gm.SetGlobalBuffer((__gm__ T*)v0);
+        invRmsGm.SetGlobalBuffer((__gm__ float*)invRms);
         valueMixGm.SetGlobalBuffer((__gm__ float*)valueMix);
         m1Gm.SetGlobalBuffer((__gm__ float*)m1);
         m2Gm.SetGlobalBuffer((__gm__ float*)m2);
@@ -1806,8 +1819,8 @@ public:
         this->rows = rows;
         this->eps = eps;
         this->firstLayer = firstLayer;
-        pipe.InitBuffer(rawQueue, 1, TILE_ROWS * QKV_WIDTH * sizeof(float));
-        pipe.InitBuffer(gradQueue, 1, TILE_ROWS * QKV_WIDTH * sizeof(float));
+        pipe.InitBuffer(rawQueue, 1, TILE_ROWS * QKV_WIDTH * sizeof(T));
+        pipe.InitBuffer(gradQueue, 1, TILE_ROWS * QKV_WIDTH * sizeof(T));
         pipe.InitBuffer(outputQueue, 2, PACKED_BWD_OUT_ROWS * QKV_WIDTH * sizeof(float));
         pipe.InitBuffer(cosQueue, 1, TILE_ROWS * ROPE_HALF * sizeof(float));
         pipe.InitBuffer(sinQueue, 1, TILE_ROWS * ROPE_HALF * sizeof(float));
@@ -1819,9 +1832,10 @@ public:
         pipe.InitBuffer(combinedBuffer, QKV_WIDTH * sizeof(float));
         pipe.InitBuffer(partialBuffer, QKV_BACKWARD_PARTIAL_WIDTH * sizeof(float));
         pipe.InitBuffer(scratchBuffer, (QKV_WIDTH + 2 * HEAD_DIM) * sizeof(float));
+        pipe.InitBuffer(invRmsBuffer, TILE_ROWS * 16 * sizeof(float));
+        pipe.InitBuffer(rawFloatBuffer, QKV_WIDTH * sizeof(float));
+        pipe.InitBuffer(gradFloatBuffer, QKV_WIDTH * sizeof(float));
         if constexpr (sizeof(T) == 2) {
-            pipe.InitBuffer(rawInputBuffer, TILE_ROWS * QKV_WIDTH * sizeof(bfloat16_t));
-            pipe.InitBuffer(gradInputBuffer, TILE_ROWS * QKV_WIDTH * sizeof(bfloat16_t));
             pipe.InitBuffer(outputInputBuffer,
                             PACKED_BWD_OUT_ROWS * QKV_WIDTH * sizeof(bfloat16_t));
             pipe.InitBuffer(v0InputBuffer, TILE_ROWS * VALUE_WIDTH * sizeof(bfloat16_t));
@@ -1868,34 +1882,18 @@ private:
 
     __aicore__ inline void CopyIn(uint32_t start, uint32_t count)
     {
-        LocalTensor<float> rawLocal = rawQueue.AllocTensor<float>();
-        LocalTensor<float> gradLocal = gradQueue.AllocTensor<float>();
+        LocalTensor<T> rawLocal = rawQueue.AllocTensor<T>();
+        LocalTensor<T> gradLocal = gradQueue.AllocTensor<T>();
         LocalTensor<float> cosLocal = cosQueue.AllocTensor<float>();
         LocalTensor<float> sinLocal = sinQueue.AllocTensor<float>();
-        if constexpr (sizeof(T) == 2) {
-            LocalTensor<bfloat16_t> rawInput = rawInputBuffer.Get<bfloat16_t>();
-            LocalTensor<bfloat16_t> gradInput = gradInputBuffer.Get<bfloat16_t>();
-            DataCopy(rawInput, rawGm[(uint64_t)start * QKV_WIDTH], count * QKV_WIDTH);
-            const DataCopyParams separate(count, VALUE_WIDTH * sizeof(bfloat16_t) / 32, 0,
-                (QKV_WIDTH - VALUE_WIDTH) * sizeof(bfloat16_t) / 32);
-            DataCopy(gradInput, gradQGm[(uint64_t)start * VALUE_WIDTH], separate);
-            DataCopy(gradInput[VALUE_WIDTH], gradKGm[(uint64_t)start * VALUE_WIDTH], separate);
-            DataCopy(gradInput[2 * VALUE_WIDTH], gradVGm[(uint64_t)start * VALUE_WIDTH], separate);
-            DataCopy(cosLocal, cosGm[(uint64_t)start * ROPE_HALF], count * ROPE_HALF);
-            DataCopy(sinLocal, sinGm[(uint64_t)start * ROPE_HALF], count * ROPE_HALF);
-            PipeBarrier<PIPE_ALL>();
-            Cast(rawLocal, rawInput, RoundMode::CAST_NONE, count * QKV_WIDTH);
-            Cast(gradLocal, gradInput, RoundMode::CAST_NONE, count * QKV_WIDTH);
-        } else {
-            DataCopy(rawLocal, rawGm[(uint64_t)start * QKV_WIDTH], count * QKV_WIDTH);
-            const DataCopyParams separate(count, VALUE_WIDTH * sizeof(float) / 32, 0,
-                (QKV_WIDTH - VALUE_WIDTH) * sizeof(float) / 32);
-            DataCopy(gradLocal, gradQGm[(uint64_t)start * VALUE_WIDTH], separate);
-            DataCopy(gradLocal[VALUE_WIDTH], gradKGm[(uint64_t)start * VALUE_WIDTH], separate);
-            DataCopy(gradLocal[2 * VALUE_WIDTH], gradVGm[(uint64_t)start * VALUE_WIDTH], separate);
-            DataCopy(cosLocal, cosGm[(uint64_t)start * ROPE_HALF], count * ROPE_HALF);
-            DataCopy(sinLocal, sinGm[(uint64_t)start * ROPE_HALF], count * ROPE_HALF);
-        }
+        DataCopy(rawLocal, rawGm[(uint64_t)start * QKV_WIDTH], count * QKV_WIDTH);
+        const DataCopyParams separate(count, VALUE_WIDTH * sizeof(T) / 32, 0,
+            (QKV_WIDTH - VALUE_WIDTH) * sizeof(T) / 32);
+        DataCopy(gradLocal, gradQGm[(uint64_t)start * VALUE_WIDTH], separate);
+        DataCopy(gradLocal[VALUE_WIDTH], gradKGm[(uint64_t)start * VALUE_WIDTH], separate);
+        DataCopy(gradLocal[2 * VALUE_WIDTH], gradVGm[(uint64_t)start * VALUE_WIDTH], separate);
+        DataCopy(cosLocal, cosGm[(uint64_t)start * ROPE_HALF], count * ROPE_HALF);
+        DataCopy(sinLocal, sinGm[(uint64_t)start * ROPE_HALF], count * ROPE_HALF);
         rawQueue.EnQue(rawLocal);
         gradQueue.EnQue(gradLocal);
         cosQueue.EnQue(cosLocal);
@@ -1907,23 +1905,18 @@ private:
         LocalTensor<float> qNorm, LocalTensor<float> kNorm,
         LocalTensor<float> partial, float mix0, float mix1)
     {
-        LocalTensor<float> rawLocal = rawQueue.DeQue<float>();
-        LocalTensor<float> gradLocal = gradQueue.DeQue<float>();
+        LocalTensor<T> rawLocal = rawQueue.DeQue<T>();
+        LocalTensor<T> gradLocal = gradQueue.DeQue<T>();
         LocalTensor<float> cosLocal = cosQueue.DeQue<float>();
         LocalTensor<float> sinLocal = sinQueue.DeQue<float>();
         LocalTensor<float> v0Local = v0Buffer.Get<float>();
         LocalTensor<float> work = workBuffer.Get<float>();
         LocalTensor<float> combined = combinedBuffer.Get<float>();
         LocalTensor<float> scratch = scratchBuffer.Get<float>();
-        prefixStart = start >= 2 ? start - 2 : 0;
-        if constexpr (sizeof(T) == 2) {
-            if (start > 0) {
-                LocalTensor<bfloat16_t> input = rawInputBuffer.Get<bfloat16_t>();
-                const uint32_t prefixCount = start >= 2 ? 2 : 1;
-                DataCopy(input, rawGm[(uint64_t)prefixStart * QKV_WIDTH],
-                         prefixCount * QKV_WIDTH);
-            }
-        }
+        LocalTensor<float> invRms = invRmsBuffer.Get<float>();
+        DataCopy(invRms, invRmsGm[(uint64_t)start * 16], count * 16);
+        SetFlag<HardEvent::MTE2_V>(copyEvent);
+        WaitFlag<HardEvent::MTE2_V>(copyEvent);
         if (!firstLayer) {
             if constexpr (sizeof(T) == 2) {
                 LocalTensor<bfloat16_t> input = v0InputBuffer.Get<bfloat16_t>();
@@ -1945,8 +1938,15 @@ private:
             for (uint32_t index = 0; index < outCount; ++index) {
                 const uint32_t localRow = localBase + index;
                 const uint32_t row = start + localRow;
-                LocalTensor<float> current = rawLocal[localRow * QKV_WIDTH];
-                LocalTensor<float> gradOutput = gradLocal[localRow * QKV_WIDTH];
+                LocalTensor<float> current = rawFloatBuffer.Get<float>();
+                LocalTensor<float> gradOutput = gradFloatBuffer.Get<float>();
+                if constexpr (sizeof(T) == 2) {
+                    Cast(current, rawLocal[localRow * QKV_WIDTH], RoundMode::CAST_NONE, QKV_WIDTH);
+                    Cast(gradOutput, gradLocal[localRow * QKV_WIDTH], RoundMode::CAST_NONE, QKV_WIDTH);
+                } else {
+                    Adds(current, rawLocal[localRow * QKV_WIDTH], 0.0f, QKV_WIDTH);
+                    Adds(gradOutput, gradLocal[localRow * QKV_WIDTH], 0.0f, QKV_WIDTH);
+                }
                 LocalTensor<float> dCombined = output[index * QKV_WIDTH];
                 LocalTensor<float> state = v0Local[localRow * VALUE_WIDTH];
                 const float mask1 = m1Gm.GetValue(row);
@@ -1955,11 +1955,12 @@ private:
                         localRow, row, mask1, mask2);
                 BackwardRmsRope(combined, gradOutput, qNorm,
                                 cosLocal[localRow * ROPE_HALF], sinLocal[localRow * ROPE_HALF],
-                                scratch, work, dCombined, partial, 0, QKV_BACKWARD_Q_OFFSET);
+                                scratch, work, invRms[localRow * 16], dCombined, partial, 0,
+                                QKV_BACKWARD_Q_OFFSET);
                 BackwardRmsRope(combined, gradOutput, kNorm,
                                 cosLocal[localRow * ROPE_HALF], sinLocal[localRow * ROPE_HALF],
-                                scratch, work, dCombined, partial, VALUE_WIDTH,
-                                QKV_BACKWARD_K_OFFSET);
+                                scratch, work, invRms[localRow * 16 + 8], dCombined, partial,
+                                VALUE_WIDTH, QKV_BACKWARD_K_OFFSET);
                 if (firstLayer) {
                     Adds(dCombined[2 * VALUE_WIDTH], gradOutput[2 * VALUE_WIDTH],
                          0.0f, VALUE_WIDTH);
@@ -1985,32 +1986,14 @@ private:
                 Mul(work, dCombined, current, QKV_WIDTH);
                 Add(partial, partial, work, QKV_WIDTH);
                 if (mask1 != 0.0f) {
-                    LocalTensor<float> previous = current;
-                    if (localRow > 0) {
-                        previous = rawLocal[(localRow - 1) * QKV_WIDTH];
-                    } else {
-                        PipeBarrier<PIPE_ALL>();
-                        LoadRaw(combined, row - 1);
-                        SetFlag<HardEvent::MTE2_V>(copyEvent);
-                        WaitFlag<HardEvent::MTE2_V>(copyEvent);
-                        previous = combined;
-                    }
-                    Mul(work, dCombined, previous, QKV_WIDTH);
+                    LoadPrevious(work, rawLocal, localRow, row, 1);
+                    Mul(work, dCombined, work, QKV_WIDTH);
                     Muls(work, work, mask1, QKV_WIDTH);
                     Add(partial[QKV_WIDTH], partial[QKV_WIDTH], work, QKV_WIDTH);
                 }
                 if (mask2 != 0.0f) {
-                    LocalTensor<float> previous = current;
-                    if (localRow > 1) {
-                        previous = rawLocal[(localRow - 2) * QKV_WIDTH];
-                    } else {
-                        PipeBarrier<PIPE_ALL>();
-                        LoadRaw(combined, row - 2);
-                        SetFlag<HardEvent::MTE2_V>(copyEvent);
-                        WaitFlag<HardEvent::MTE2_V>(copyEvent);
-                        previous = combined;
-                    }
-                    Mul(work, dCombined, previous, QKV_WIDTH);
+                    LoadPrevious(work, rawLocal, localRow, row, 2);
+                    Mul(work, dCombined, work, QKV_WIDTH);
                     Muls(work, work, mask2, QKV_WIDTH);
                     Add(partial[2 * QKV_WIDTH], partial[2 * QKV_WIDTH], work, QKV_WIDTH);
                 }
@@ -2047,17 +2030,38 @@ private:
 
     __aicore__ inline void LoadRaw(LocalTensor<float> destination, uint32_t row)
     {
+        PipeBarrier<PIPE_ALL>();
         if constexpr (sizeof(T) == 2) {
-            LocalTensor<bfloat16_t> input = rawInputBuffer.Get<bfloat16_t>();
-            Cast(destination, input[(row - prefixStart) * QKV_WIDTH],
-                 RoundMode::CAST_NONE, QKV_WIDTH);
+            LocalTensor<bfloat16_t> input = v0InputBuffer.Get<bfloat16_t>();
+            DataCopy(input, rawGm[(uint64_t)row * QKV_WIDTH], QKV_WIDTH);
+            SetFlag<HardEvent::MTE2_V>(copyEvent);
+            WaitFlag<HardEvent::MTE2_V>(copyEvent);
+            Cast(destination, input, RoundMode::CAST_NONE, QKV_WIDTH);
         } else {
             DataCopy(destination, rawGm[(uint64_t)row * QKV_WIDTH], QKV_WIDTH);
+            SetFlag<HardEvent::MTE2_V>(copyEvent);
+            WaitFlag<HardEvent::MTE2_V>(copyEvent);
+        }
+    }
+
+    __aicore__ inline void LoadPrevious(
+        LocalTensor<float> destination, LocalTensor<T> rawLocal,
+        uint32_t localRow, uint32_t row, uint32_t lag)
+    {
+        if (localRow >= lag) {
+            if constexpr (sizeof(T) == 2) {
+                Cast(destination, rawLocal[(localRow - lag) * QKV_WIDTH],
+                     RoundMode::CAST_NONE, QKV_WIDTH);
+            } else {
+                Adds(destination, rawLocal[(localRow - lag) * QKV_WIDTH], 0.0f, QKV_WIDTH);
+            }
+        } else {
+            LoadRaw(destination, row - lag);
         }
     }
 
     __aicore__ inline void Combine(
-        LocalTensor<float> current, LocalTensor<float> rawLocal,
+        LocalTensor<float> current, LocalTensor<T> rawLocal,
         LocalTensor<float> canonLocal, LocalTensor<float> work,
         LocalTensor<float> combined, uint32_t localRow, uint32_t row,
         float mask1, float mask2)
@@ -2065,32 +2069,14 @@ private:
         Mul(combined, current, canonLocal, QKV_WIDTH);
         Add(combined, combined, current, QKV_WIDTH);
         if (mask1 != 0.0f) {
-            LocalTensor<float> previous = current;
-            if (localRow > 0) {
-                previous = rawLocal[(localRow - 1) * QKV_WIDTH];
-            } else {
-                PipeBarrier<PIPE_ALL>();
-                LoadRaw(work, row - 1);
-                SetFlag<HardEvent::MTE2_V>(copyEvent);
-                WaitFlag<HardEvent::MTE2_V>(copyEvent);
-                previous = work;
-            }
-            Mul(work, previous, canonLocal[QKV_WIDTH], QKV_WIDTH);
+            LoadPrevious(work, rawLocal, localRow, row, 1);
+            Mul(work, work, canonLocal[QKV_WIDTH], QKV_WIDTH);
             Muls(work, work, mask1, QKV_WIDTH);
             Add(combined, combined, work, QKV_WIDTH);
         }
         if (mask2 != 0.0f) {
-            LocalTensor<float> previous = current;
-            if (localRow > 1) {
-                previous = rawLocal[(localRow - 2) * QKV_WIDTH];
-            } else {
-                PipeBarrier<PIPE_ALL>();
-                LoadRaw(work, row - 2);
-                SetFlag<HardEvent::MTE2_V>(copyEvent);
-                WaitFlag<HardEvent::MTE2_V>(copyEvent);
-                previous = work;
-            }
-            Mul(work, previous, canonLocal[2 * QKV_WIDTH], QKV_WIDTH);
+            LoadPrevious(work, rawLocal, localRow, row, 2);
+            Mul(work, work, canonLocal[2 * QKV_WIDTH], QKV_WIDTH);
             Muls(work, work, mask2, QKV_WIDTH);
             Add(combined, combined, work, QKV_WIDTH);
         }
@@ -2101,25 +2087,12 @@ private:
         LocalTensor<float> combined, LocalTensor<float> gradOutput,
         LocalTensor<float> weight, LocalTensor<float> cosLocal,
         LocalTensor<float> sinLocal, LocalTensor<float> scratch,
-        LocalTensor<float> work, LocalTensor<float> dCombined,
+        LocalTensor<float> work, LocalTensor<float> invRms, LocalTensor<float> dCombined,
         LocalTensor<float> partial, uint32_t offset, uint32_t partialOffset)
     {
         for (uint32_t head = 0; head < 8; ++head) {
             const uint32_t base = offset + head * HEAD_DIM;
-            Mul(scratch[base], combined[base], combined[base], HEAD_DIM);
-            ReduceSum(scratch[QKV_WIDTH + head], scratch[base],
-                      scratch[QKV_WIDTH + HEAD_DIM], HEAD_DIM);
-        }
-        PipeBarrier<PIPE_ALL>();
-        Muls(scratch[QKV_WIDTH + 16], scratch[QKV_WIDTH], 1.0f / HEAD_DIM, 8);
-        Adds(scratch[QKV_WIDTH + 16], scratch[QKV_WIDTH + 16], eps, 8);
-        Ln(scratch[QKV_WIDTH + 8], scratch[QKV_WIDTH + 16], 8);
-        Muls(scratch[QKV_WIDTH + 8], scratch[QKV_WIDTH + 8], -0.5f, 8);
-        Exp(scratch[QKV_WIDTH + 8], scratch[QKV_WIDTH + 8], 8);
-        PipeBarrier<PIPE_ALL>();
-        for (uint32_t head = 0; head < 8; ++head) {
-            const uint32_t base = offset + head * HEAD_DIM;
-            const float inverse = scratch.GetValue(QKV_WIDTH + 8 + head);
+            const float inverse = invRms.GetValue(head);
             Adds(work[base], gradOutput[base], 0.0f, HEAD_DIM);
             Mul(scratch[base], gradOutput[base], cosLocal, ROPE_HALF);
             Mul(scratch[base + ROPE_HALF], gradOutput[base + ROPE_HALF],
@@ -2141,7 +2114,7 @@ private:
         PipeBarrier<PIPE_ALL>();
         for (uint32_t head = 0; head < 8; ++head) {
             const uint32_t base = offset + head * HEAD_DIM;
-            const float inverse = scratch.GetValue(QKV_WIDTH + 8 + head);
+            const float inverse = invRms.GetValue(head);
             const float dot = scratch.GetValue(QKV_WIDTH + head);
             Muls(dCombined[base], dCombined[base], inverse, HEAD_DIM);
             Muls(work[base], combined[base],
@@ -2164,12 +2137,12 @@ private:
     TQue<TPosition::VECOUT, 2> outputQueue;
     TBuf<TPosition::VECCALC> v0Buffer, canonBuffer, workBuffer;
     TBuf<TPosition::VECCALC> qNormBuffer, kNormBuffer, combinedBuffer;
-    TBuf<TPosition::VECCALC> partialBuffer, scratchBuffer;
-    TBuf<TPosition::VECCALC> rawInputBuffer, gradInputBuffer, outputInputBuffer, v0InputBuffer;
+    TBuf<TPosition::VECCALC> partialBuffer, scratchBuffer, invRmsBuffer;
+    TBuf<TPosition::VECCALC> rawFloatBuffer, gradFloatBuffer, outputInputBuffer, v0InputBuffer;
     GlobalTensor<T> rawGm, v0Gm, gradQGm, gradKGm, gradVGm, dCombinedGm, dV0Gm;
     GlobalTensor<float> canonGm, qNormGm, kNormGm, cosGm, sinGm;
-    GlobalTensor<float> valueMixGm, m1Gm, m2Gm, partialsGm;
-    uint32_t rows, prefixStart;
+    GlobalTensor<float> invRmsGm, valueMixGm, m1Gm, m2Gm, partialsGm;
+    uint32_t rows;
     float eps;
     bool firstLayer;
     event_t copyEvent;
@@ -2177,26 +2150,26 @@ private:
 
 extern "C" __global__ __aicore__ void haidass_packed_qkv_post_bwd_kernel(
     GM_ADDR raw, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm, GM_ADDR cos,
-    GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
+    GM_ADDR sin, GM_ADDR v0, GM_ADDR invRms, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
     GM_ADDR gradQ, GM_ADDR gradK, GM_ADDR gradV,
     GM_ADDR dCombined, GM_ADDR dV0, GM_ADDR partials,
     uint32_t rows, uint32_t tokens, float eps, uint32_t firstLayer)
 {
     PackedQkvBackwardTiledKernel<float> op;
-    op.Init(raw, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2,
+    op.Init(raw, canon, qNorm, kNorm, cos, sin, v0, invRms, valueMix, m1, m2,
             gradQ, gradK, gradV, dCombined, dV0, partials, rows, eps, firstLayer != 0);
     op.Process();
 }
 
 extern "C" __global__ __aicore__ void haidass_packed_qkv_post_bwd_bf16_kernel(
     GM_ADDR raw, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm, GM_ADDR cos,
-    GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
+    GM_ADDR sin, GM_ADDR v0, GM_ADDR invRms, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
     GM_ADDR gradQ, GM_ADDR gradK, GM_ADDR gradV,
     GM_ADDR dCombined, GM_ADDR dV0, GM_ADDR partials,
     uint32_t rows, uint32_t tokens, float eps, uint32_t firstLayer)
 {
     PackedQkvBackwardTiledKernel<bfloat16_t> op;
-    op.Init(raw, canon, qNorm, kNorm, cos, sin, v0, valueMix, m1, m2,
+    op.Init(raw, canon, qNorm, kNorm, cos, sin, v0, invRms, valueMix, m1, m2,
             gradQ, gradK, gradV, dCombined, dV0, partials, rows, eps, firstLayer != 0);
     op.Process();
 }

@@ -41,12 +41,12 @@ class HaidassPackedQKVPostFn(torch.autograd.Function):
             _extension().haidass_packed_qkv_post_fwd_bf16_ascendc
             if ctx.native_bf16 else _extension().haidass_packed_qkv_post_fwd_ascendc
         )
-        q, k, v = forward(
+        q, k, v, inv_rms = forward(
             raw, canon, q_norm, k_norm, cos, sin, state, value_mix,
             m1, m2, float(eps), bool(first_layer),
         )
         ctx.save_for_backward(
-            raw, canon, q_norm, k_norm, cos, sin, state, value_mix, m1, m2
+            raw, canon, q_norm, k_norm, cos, sin, state, inv_rms, value_mix, m1, m2
         )
         ctx.eps = float(eps)
         ctx.first_layer = bool(first_layer)
@@ -55,7 +55,7 @@ class HaidassPackedQKVPostFn(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, grad_q, grad_k, grad_v, grad_state):
-        raw, canon, q_norm, k_norm, cos, sin, state, value_mix, m1, m2 = (
+        raw, canon, q_norm, k_norm, cos, sin, state, inv_rms, value_mix, m1, m2 = (
             ctx.saved_tensors
         )
 
@@ -76,7 +76,7 @@ class HaidassPackedQKVPostFn(torch.autograd.Function):
             if ctx.native_bf16 else _extension().haidass_packed_qkv_post_bwd_ascendc
         )
         gradients = backward(
-            raw, canon, q_norm, k_norm, cos, sin, state, value_mix, m1, m2,
+            raw, canon, q_norm, k_norm, cos, sin, state, inv_rms, value_mix, m1, m2,
             grad_q, grad_k, grad_v, ctx.eps, ctx.first_layer,
         )
         d_raw, d_canon, d_q_norm, d_k_norm, d_value_mix, d_v0 = gradients

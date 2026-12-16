@@ -491,3 +491,18 @@ PR #16 selects the common memory-safe default `ce_chunk=2048` (`micro=8` **17.93
 | 16 | 45546.989635808735 | **47742.897650149214** | **4.821192425446425%** | 685.9847560990602 | 30.329891681671143 |
 
 Cleanup verified **0** `extra-info/` directories, **0** `docs/.multi-die-*` paths, **0** JSONL files under `docs/`, and **0** CANN `507035` errors across all PR #16 logs.
+
+## PR #17 — UB-Safe Multi-Row Sliding-Window `packed_qkv_post` Forward & Backward Optimization
+
+- **Target**: Reduce `packed_qkv_post` (`125.96 ms/step`, `35.0%` of PR #16 step) with compile-time checked UB budgets (`<= 160 KiB`) and zero `row % 8 == 0` / determinism regressions.
+- **Verification (Die 0, synchronous)**:
+  - Unit + edge-case lengths `[1, 7, 16, 31, 64, 257, 2048]` + doc boundaries + layer 0/1: `0` edge failures; 20-iteration determinism stress test: `0/20` failures, `max_abs_diff = 0.0`.
+  - Real-data trainable N-gram parity (`micro=8, T=2048`): `loss_abs_diff = 9.322166e-05`, `global_grad_cosine = 0.999882`, `0` CANN `507035` errors.
+- **End-to-End Benchmarks vs PR #16 (`T=2048`, `ce_chunk=2048`, `grad_clip=fused`)**:
+  - `micro=4`: `40,362.3 → 41459.2 tok/s` (`+2.72%`, `11.10 GiB`)
+  - `micro=8`: `45,511.7 → 46982.9 tok/s` (`+3.23%`, `17.99 GiB`)
+  - `micro=16`: `47,742.9 → 49361.3 tok/s` (`+3.39%`, `30.90 GiB`, `+54.9%` vs eager `micro=4`)
+- **Micro-8 Hardware Event Profile (`packed_qkv_post`)**:
+  - Backward: `83.36 → 72.98 ms` (`-12.46%`)
+  - Total `packed_qkv_post`: `125.96 → 115.27 ms` (`-8.48%`), step `360.35 → 349.30 ms`.
+- **Report**: `docs/ascendc_pr17_packed_qkv_v2.json`.
