@@ -87,6 +87,28 @@ def haidass_head_gate_bf16_ascendc(attention, gate_logits):
     )
 
 
+class HaidassHeadGateTrainFn(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, attention, gate_logits):
+        attention = _dense(attention)
+        gate_logits = _dense(gate_logits)
+        output = _extension().haidass_head_gate_bf16_ascendc(attention, gate_logits)
+        ctx.save_for_backward(attention, gate_logits)
+        return output
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        attention, gate_logits = ctx.saved_tensors
+        gradients = _extension().haidass_head_gate_bwd_bf16_ascendc(
+            attention, gate_logits, _dense(grad_output)
+        )
+        return gradients[0], gradients[1]
+
+
+def haidass_head_gate_train_bf16_ascendc(attention, gate_logits):
+    return HaidassHeadGateTrainFn.apply(attention, gate_logits)
+
+
 def haidass_residual_rms_norm_bf16_ascendc(residual, update, weight, eps):
     return _extension().haidass_residual_rms_norm_bf16_ascendc(
         _dense(residual), _dense(update), _dense(weight), float(eps)
@@ -194,6 +216,7 @@ __all__ = [
     "haidass_decode_qkv_post_bf16_ascendc",
     "haidass_decode_qkv_post_kvcache_bf16_ascendc",
     "haidass_head_gate_bf16_ascendc",
+    "haidass_head_gate_train_bf16_ascendc",
     "haidass_residual_rms_norm_bf16_ascendc",
     "haidass_packed_qkv_post_fwd_ascendc",
     "haidass_packed_qkv_post_bwd_ascendc",

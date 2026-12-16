@@ -226,6 +226,26 @@ at::Tensor HeadGateBf16(at::Tensor attention, at::Tensor gate)
     return output;
 }
 
+std::vector<at::Tensor> HeadGateBackwardBf16(
+    at::Tensor attention, at::Tensor gate, at::Tensor gradOutput)
+{
+    CheckBfloat16(attention, "attention");
+    CheckBfloat16(gate, "gate");
+    CheckBfloat16(gradOutput, "grad_output");
+    TORCH_CHECK(attention.numel() % 512 == 0, "attention must contain rows of 512 values");
+    const uint32_t rows = attention.numel() / 512;
+    TORCH_CHECK(gate.numel() == rows * 8, "gate must contain eight logits per row");
+    TORCH_CHECK(gradOutput.sizes() == attention.sizes(), "grad_output must match attention");
+    at::Tensor dAttention = at::empty_like(attention);
+    at::Tensor dGateStorage = at::empty({rows * 8 + 16}, gate.options());
+    at::Tensor dGate = dGateStorage.slice(0, 0, rows * 8).view_as(gate);
+    LaunchHeadGateBackwardBf16(
+        attention.data_ptr(), gate.data_ptr(), gradOutput.data_ptr(),
+        dAttention.data_ptr(), dGate.data_ptr(), rows,
+        c10_npu::getCurrentNPUStream(attention.device().index()).stream());
+    return {dAttention, dGate};
+}
+
 std::vector<at::Tensor> ResidualRmsNormBf16(
     at::Tensor residual, at::Tensor update, at::Tensor weight, double eps)
 {
@@ -423,6 +443,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, module)
     module.def("haidass_decode_qkv_post_bf16_ascendc", &DecodeQkvPostBf16);
     module.def("haidass_decode_qkv_post_kvcache_bf16_ascendc", &DecodeQkvPostKvCacheBf16);
     module.def("haidass_head_gate_bf16_ascendc", &HeadGateBf16);
+    module.def("haidass_head_gate_bwd_bf16_ascendc", &HeadGateBackwardBf16);
     module.def("haidass_residual_rms_norm_bf16_ascendc", &ResidualRmsNormBf16);
     module.def("haidass_packed_qkv_post_fwd_ascendc", &PackedQkvPostFwd);
     module.def("haidass_packed_qkv_post_bwd_ascendc", &PackedQkvPostBwd);

@@ -18,17 +18,18 @@ Single-node multi-NPU training and inference optimization library for **Haidass 
 
 All kernels below are compiled natively with `ccec`/`bisheng` (`csrc/ascendc/haidass_kernels.cpp`) into `haidass_ascend_c.so` and live-verified on physical Atlas 800T A3 (`npu:0`, FP32 strict parity gates).
 
-### 1. Native Ascend C Kernel & Training Benchmarks ([PR #1 JSON](docs/ascendc_pr1_bench.json) · [PR #5a JSON](docs/ascendc_pr5_train_e2e.json) · [PR #8 Native BF16 Train JSON](docs/ascendc_pr8_train_bf16.json))
+### 1. Native Ascend C Kernel & Training Benchmarks ([PR #1 JSON](docs/ascendc_pr1_bench.json) · [PR #8 JSON](docs/ascendc_pr8_train_bf16.json) · [PR #9a Chunked CE + Fused Train JSON](docs/ascendc_pr9_train_fused.json))
 
-| Kernel / Workload | Shape | PyTorch Eager | Native Ascend C (BF16 I/O) | Speedup / Savings | Parity Gate |
+| Kernel / Workload | Shape | PyTorch Eager | Native Ascend C (PR #9a Fused) | Speedup / Savings | Parity Gate |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **`haidass_ngram_lookup_ascendc`** (binary search + gather) | `B=256`, `210.9K` bigrams + `23.4K` trigrams | `414.31 µs` | **`25.93 µs`** | **`15.98×`** | `max_abs_diff = 0.0` (bit-exact) |
 | **`haidass_packed_qkv_post_ascendc`** (packed fwd micro) | `B=2, T=32` | `613.09 µs` | **`78.52 µs`** | **`7.81×`** | `max_abs_diff = 4.77e-7`, `v0_diff = 0.0` |
 | **`haidass_decode_qkv_post_ascendc`** (decode QKV micro) | `B=4, T=1` | `610.32 µs` | **`122.75 µs`** | **`4.97×`** | `max_abs_diff = 7.15e-7`, `v0_diff = 0.0` |
 | **Packed QKV-Post Fwd+Bwd (multi-row UB tiled, 31 layers)** | `B=4, T=2048` (8-row fwd / 4-row bwd) | `139.63 ms` (`4.504 ms/L`) | **`102.31 ms`** (**`3.300 ms/L`**) | **`1.365×`** | **`grad_cosine = 1.0`**, `max_grad_diff = 1.72e-5` |
-| **End-to-End 1-Die Training (`micro=4`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `31,955 tok/s` (`18.49 GiB`) | **`34,201 tok/s`** (**`12.43 GiB`**) | **`+7.03%` tok/s · `-32.8%` HBM (`-6.06 GiB`)** | **`global_grad_cos = 0.999840`** (343/343 finite) |
-| **End-to-End 1-Die Training (`micro=6`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `36,239 tok/s` (`26.00 GiB`) | **`39,321 tok/s`** (**`17.02 GiB`**) | **`+8.50%` same-B · `-34.5%` HBM (`-8.98 GiB`)** | `1.47 GiB` LESS HBM than eager `micro=4`, **`+23.4%` faster!** |
-| **End-to-End 1-Die Training (`micro=8`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `36,732 tok/s` (`33.76 GiB`) | **`40,183 tok/s`** (**`21.47 GiB`**) | **`+9.40%` same-B · `-36.4%` HBM (`-12.29 GiB`)** | **`+26.1%` (`1.261×`) vs baseline `micro=4`!** |
+| **End-to-End 1-Die Training (`micro=4`, `T=2048`)** | Real `base` + `en_sft0` (31L, Chunked CE + Fused Gate) | `31,955 tok/s` (`18.49 GiB`) | **`37,250 tok/s`** (**`9.21 GiB`**) | **`+16.9%` tok/s · `-50.2%` HBM (`-9.27 GiB`)** | **`global_grad_cos = 0.999832`** (343/343 finite) |
+| **End-to-End 1-Die Training (`micro=6`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `36,239 tok/s` (`26.00 GiB`) | **`40,530 tok/s`** (**`13.03 GiB`**) | **`+11.8%` same-B · `-49.9%` HBM (`-12.97 GiB`)** | **`+27.1%` vs baseline `micro=4`** (`5.46 GiB` LESS HBM!) |
+| **End-to-End 1-Die Training (`micro=8`, `T=2048`)** | Real `base` + `en_sft0` (31L) | `36,732 tok/s` (`33.76 GiB`) | **`41,514 tok/s`** (**`16.33 GiB`**) | **`+13.0%` same-B · `-51.6%` HBM (`-17.43 GiB`)** | **`+30.2%` vs baseline `micro=4`** (`2.16 GiB` LESS HBM!) |
+| **End-to-End 1-Die Training (`micro=16`, `T=2048`)** | Real `base` + `en_sft0` (31L, 4× batch!) | — (OOM/excessive) | **`43,596 tok/s`** (**`29.68 GiB`**) | **`+36.8%` (`1.368×`) vs baseline `micro=4`!** | Still `4.08 GiB` LESS HBM than eager `micro=8` (`676K+` proj 16-die) |
 
 ### 2. End-to-End Single-Die `ACLGraph` + Native Ascend C Decode & Production GRPO Rollout ([PR #8 Decode JSON](docs/ascendc_pr8_decode_bench.json) · [PR #7 Rollout CLI JSON](docs/ascendc_pr7_rollout_cli.json))
 

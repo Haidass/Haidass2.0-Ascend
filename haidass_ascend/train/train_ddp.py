@@ -8,7 +8,63 @@ import torch.nn.functional as F
 from safetensors.torch import save_file
 from core import build, Fast, ids_for, cpu_batch, prepare, to_device, BASE
 from haidass_ascend.kernels.packed_qkv_autograd import packed_qkv_post
-from haidass_ascend.kernels.ascendc import haidass_ngram_lookup_train_ascendc
+from haidass_ascend.kernels.ascendc import (
+    haidass_head_gate_train_bf16_ascendc, haidass_ngram_lookup_train_ascendc,
+)
+from haidass_ascend.kernels.chunked_ce import chunked_linear_cross_entropy
+
+
+class _ProfileStart(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx,profile,name,*values):
+        ctx.profile=profile;ctx.name=name
+        profile.mark(name,'forward','start')
+        return values
+    @staticmethod
+    def backward(ctx,*gradients):
+        ctx.profile.mark(ctx.name,'backward','end')
+        return None,None,*gradients
+
+
+class _ProfileEnd(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx,profile,name,*values):
+        ctx.profile=profile;ctx.name=name
+        profile.mark(name,'forward','end')
+        return values
+    @staticmethod
+    def backward(ctx,*gradients):
+        ctx.profile.mark(ctx.name,'backward','start')
+        return None,None,*gradients
+
+
+class TrainProfile:
+    def __init__(self,warmup_steps):
+        self.pending={};self.samples={};self.wall_started=time.perf_counter()
+        self.warmup_steps=warmup_steps
+    def mark(self,name,phase,boundary):
+        event=torch.npu.Event(enable_timing=True);event.record()
+        key=(name,phase)
+        if boundary=='start':self.pending.setdefault(key,[]).append(event)
+        else:self.samples.setdefault(key,[]).append((self.pending[key].pop(0),event))
+    def finish(self,loss,grad_norm,micro,seen,weight):
+        torch.npu.synchronize()
+        categories={}
+        for (name,phase),pairs in self.samples.items():
+            if name in ('step','forward','backward','grad_clip','adamw'):continue
+            milliseconds=sum(start.elapsed_time(end) for start,end in pairs)
+            row=categories.setdefault(name,dict(forward_ms=0.,backward_ms=0.,total_ms=0.))
+            row[phase+'_ms']=milliseconds;row['total_ms']+=milliseconds
+        intervals={name:sum(start.elapsed_time(end) for (n,p),pairs in self.samples.items()
+            if n==name and p=='interval' for start,end in pairs)
+            for name in ('step','forward','backward','grad_clip','adamw')}
+        return dict(status='passed',verified=True,device='npu:0',micro=micro,sequence_length=2048,
+            measurement=f'one optimizer step after {self.warmup_steps} warmups; NPU-event intervals',
+            warmup_steps=self.warmup_steps,
+            wall_seconds=time.perf_counter()-self.wall_started,loss=loss,grad_norm=grad_norm,
+            real_tokens=seen,assistant_tokens=weight,tokens_per_second=seen/(time.perf_counter()-self.wall_started),
+            categories=categories,intervals_ms=intervals,peak_hbm_gib=torch.npu.max_memory_allocated()/2**30)
+
 
 def dump(p,o):
     tmp=p.with_suffix('.tmp')
@@ -16,11 +72,13 @@ def dump(p,o):
     tmp.replace(p)
 
 class Packed(torch.nn.Module):
-    def __init__(self,model,device,use_ascendc=False):
+    def __init__(self,model,device,use_ascendc=False,ce_chunk=4096):
         super().__init__()
         self.model=model
         self.device=device
         self.use_ascendc=use_ascendc
+        self.ce_chunk=ce_chunk
+        self.profile=None
         self.layer0_value_mix=torch.tensor([1.,0.],device=device)
         ng=model.model.ngram
         object.__setattr__(self,'rows',type(ng)(model.config))
@@ -56,6 +114,12 @@ class Packed(torch.nn.Module):
         return (dev(x),gram,dev(F.pad(take,(0,pad))),dev(F.pad(target,(0,pad),value=-100)),
                 dev(self.cs[:,pos].unsqueeze(-2)),dev((pos>=1).float().unsqueeze(-1)),
                 dev((pos>=2).float().unsqueeze(-1)),ends)
+    def profile_start(self,name,*values):
+        if not hasattr(self,'profile') or self.profile is None:return values
+        return _ProfileStart.apply(self.profile,name,*values)
+    def profile_end(self,name,*values):
+        if not hasattr(self,'profile') or self.profile is None:return values
+        return _ProfileEnd.apply(self.profile,name,*values)
     def forward(self,batch):
         x,gram,take,target,cs,m1,m2,ends=batch
         B,T=x.shape
@@ -78,31 +142,54 @@ class Packed(torch.nn.Module):
                 h=h+F.linear(embedded,ng.proj).float()
             a=blk.self_attn
             z=rms(h,blk.input_layernorm)
-            raw=a.qkv_proj(z)
+            z_qkv,=self.profile_start('qkv_proj',z)
+            raw=a.qkv_proj(z_qkv)
+            raw,=self.profile_end('qkv_proj',raw)
+            raw_post,=self.profile_start('packed_qkv_post',raw)
             if self.use_ascendc:
-                qkv,v0=packed_qkv_post(raw,a.canon,a.q_norm.weight,a.k_norm.weight,
+                qkv,v0=packed_qkv_post(raw_post,a.canon,a.q_norm.weight,a.k_norm.weight,
                     cos,sin,None if i==0 else v0,a.value_mix if i else self.layer0_value_mix,
                     m1,m2,a.q_norm.eps,i==0)
-                q,k,v=qkv.view(B,T,3,8,64).unbind(2)
             else:
-                raw=raw.float()
+                raw_post=raw_post.float()
                 w=a.canon
-                pad=F.pad(raw,(0,0,2,0))
-                qkv=raw+raw*w[:,0]+(pad[:,1:-1]*m1)*w[:,1]+(pad[:,:-2]*m2)*w[:,2]
+                pad=F.pad(raw_post,(0,0,2,0))
+                qkv=raw_post+raw_post*w[:,0]+(pad[:,1:-1]*m1)*w[:,1]+(pad[:,:-2]*m2)*w[:,2]
                 q,k,v=qkv.view(B,T,3,8,64).unbind(2)
                 q=rope(rms(q.contiguous(),a.q_norm))
                 k=rope(rms(k.contiguous(),a.k_norm))
                 if i==0:v0=v
                 else:v=a.value_mix[0]*v+a.value_mix[1]*v0
+            qkv,=self.profile_end('packed_qkv_post',qkv)
+            if self.use_ascendc:q,k,v=qkv.view(B,T,3,8,64).unbind(2)
             q,k,v=(u.bfloat16().contiguous().view(-1,8,64) for u in (q,k,v))
-            o=torch_npu.npu_fusion_attention(q,k,v,8,'TND',atten_mask=self.mask,scale=.125,
+            q_attn,k_attn,v_attn=self.profile_start('TND_attention',q,k,v)
+            o=torch_npu.npu_fusion_attention(q_attn,k_attn,v_attn,8,'TND',atten_mask=self.mask,scale=.125,
                  keep_prob=1.,sparse_mode=2,actual_seq_qlen=ends,actual_seq_kvlen=ends)[0]
-            gate=a.w_gate(z).float().sigmoid().unsqueeze(-1)
-            h=h+a.o_proj((o.view(B,T,8,64).float()*gate).reshape(B,T,512)).float()
-            g=blk.mlp.gate_up_proj(rms(h,blk.post_attention_layernorm))
-            h=h+blk.mlp.down_proj(torch_npu.npu_swiglu(g,dim=-1)).float()
+            o,=self.profile_end('TND_attention',o)
+            o_gate,z_gate=self.profile_start('head_gate_o_proj',o,z)
+            gate_logits=a.w_gate(z_gate)
+            if self.use_ascendc:
+                gated=haidass_head_gate_train_bf16_ascendc(o_gate,gate_logits)
+            else:
+                gate=gate_logits.float().sigmoid().unsqueeze(-1)
+                gated=o_gate.view(B,T,8,64).float()*gate
+            projected=a.o_proj(gated.reshape(B,T,512))
+            projected,=self.profile_end('head_gate_o_proj',projected)
+            h=h+projected.float()
+            z_mlp,=self.profile_start('MLP',rms(h,blk.post_attention_layernorm))
+            g=blk.mlp.gate_up_proj(z_mlp)
+            down=blk.mlp.down_proj(torch_npu.npu_swiglu(g,dim=-1))
+            down,=self.profile_end('MLP',down)
+            h=h+down.float()
         h=rms(h.flatten(0,1).index_select(0,take),m.norm)
-        return F.cross_entropy(F.linear(h,m.embed_tokens.weight).float(),target,ignore_index=-100,reduction='sum')
+        h,=self.profile_start('lm_head_CrossEntropy',h)
+        if self.use_ascendc and self.ce_chunk:
+            loss=chunked_linear_cross_entropy(h,m.embed_tokens.weight,target,self.ce_chunk)
+        else:
+            loss=F.cross_entropy(F.linear(h,m.embed_tokens.weight).float(),target,ignore_index=-100,reduction='sum')
+        loss,=self.profile_end('lm_head_CrossEntropy',loss)
+        return loss
 
 def parity(model,path,dev):
     docs=[ids_for(d) for d in (
@@ -215,6 +302,7 @@ def main():
     parser.add_argument('--save',type=int,default=250)
     parser.add_argument('--ngram-lr-scale',type=float,choices=[0.,.1],default=0.)
     parser.add_argument('--use-ascendc',action='store_true')
+    parser.add_argument('--ce-chunk',type=int,default=4096)
     parser.add_argument('--checkpoint')
     parser.add_argument('--data-root',default='data/en_sft0')
     parser.add_argument('--run-root',default='runs')
@@ -222,6 +310,7 @@ def main():
     parser.add_argument('--bench-report')
     parser.add_argument('--benchmark-steps',type=int,default=0)
     parser.add_argument('--warmup-steps',type=int,default=8)
+    parser.add_argument('--profile',action='store_true')
     args=parser.parse_args()
     rank=int(os.getenv('LOCAL_RANK','0'));world=int(os.getenv('WORLD_SIZE','1'))
     torch.set_num_threads(3)
@@ -230,7 +319,7 @@ def main():
     checkpoint=args.checkpoint
     if checkpoint and Path(checkpoint).is_dir():checkpoint=str(Path(checkpoint)/'model.safetensors')
     model=build(ckpt=checkpoint)
-    path=Packed(model,dev,args.use_ascendc)
+    path=Packed(model,dev,args.use_ascendc,args.ce_chunk)
     if args.ngram_lr_scale:
         assert args.mode=='train' and os.environ['JOB']=='v2-sft0-lr8e5-ngunfreeze'
         model.model.ngram.table.requires_grad_(True)
@@ -266,6 +355,7 @@ def checkpoint(model,run,step,cfg):
 
 def train(args,rank,world,model,path,dev):
     bench=args.mode=='bench';run=Path(args.run_root)/os.environ['JOB']
+    if args.profile:assert bench and args.use_ascendc and world==1 and args.bench_report
     parity_report=args.report if args.use_ascendc else 'docs/parity.json'
     if not bench:assert json.load(open(parity_report))['passed']
     if bench:run.mkdir(parents=True,exist_ok=True)
@@ -288,7 +378,7 @@ def train(args,rank,world,model,path,dev):
     steps=math.ceil(len(x)/batch);warmup=max(1,round(steps*.04))
     warm=args.warmup_steps if bench else 0
     if bench and args.benchmark_steps:
-        assert args.benchmark_steps>=warm+10
+        assert args.benchmark_steps>=warm+(1 if args.profile else 10)
         steps=args.benchmark_steps
     order=np.random.default_rng(1215).permutation(len(x))[:steps*batch]
     # Fill the final partial group with zero-weight packs.
@@ -307,6 +397,8 @@ def train(args,rank,world,model,path,dev):
         if i==warm:
             start=sync_time();wall=time.time();window=start;window_tokens=0
             if bench and rank==0:(run/'timing').touch()
+        path.profile=TrainProfile(warm) if args.profile and i==warm else None
+        if path.profile:path.profile.mark('step','interval','start')
         valid=idx[idx>=0];weight=int(targets[valid].sum());seen=int(useful[valid].sum())
         local=idx.reshape(world,args.micro)[rank]
         lx=x[local];ly=y[local];lb=b[local]
@@ -315,15 +407,27 @@ def train(args,rank,world,model,path,dev):
         lr=args.lr if bench else args.lr*min((i+1)/warmup,1.)*(.55+.45*math.cos(math.pi*max(0,i+1-warmup)/(steps-warmup)))
         for g in opt.param_groups:g['lr']=lr*g.get('lr_scale',1.)
         opt.zero_grad(set_to_none=True)
+        if path.profile:path.profile.mark('forward','interval','start')
         with torch.autocast('npu',dtype=torch.bfloat16):
             loss=net(inputs)*(world/weight)
+        if path.profile:
+            path.profile.mark('forward','interval','end');path.profile.mark('backward','interval','start')
         loss.backward()
+        if path.profile:
+            path.profile.mark('backward','interval','end');path.profile.mark('grad_clip','interval','start')
         norm=torch.nn.utils.clip_grad_norm_(params,1.,foreach=True)
+        if path.profile:path.profile.mark('grad_clip','interval','end')
         val=loss.detach().clone()
         dist.all_reduce(val)
         value=val.item()/world;gn=norm.item()
         if not math.isfinite(value+gn):raise ArithmeticError((i,value,gn))
+        if path.profile:path.profile.mark('adamw','interval','start')
         opt.step()
+        if path.profile:
+            path.profile.mark('adamw','interval','end');path.profile.mark('step','interval','end')
+            report=path.profile.finish(value,gn,args.micro,seen,weight)
+            dump(Path(args.bench_report),report);log('TRAIN_PROFILE',json.dumps(report))
+            dist.destroy_process_group();return
         if i>=warm:n_tokens+=seen;n_targets+=weight
         window_tokens+=seen
         if i<3 or (i+1)%20==0 or i+1==steps:

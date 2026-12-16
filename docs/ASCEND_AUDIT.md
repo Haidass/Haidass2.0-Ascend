@@ -290,3 +290,47 @@ Each sweep used 2 warmups followed by 10 measured optimizer steps. Throughput co
 | 12 | 245,643 | 204,628 | 38,573.178124 | 32,132.616411 | 636.823337 | 31.324954 | 1.210089× |
 
 The eager micro=4 reference is **31,876.323362 tok/s / 18.488290 GiB**. At micro=8, PR #5a recorded **40,199.677642 tok/s / 22.938643 GiB**; PR #8c preserved throughput within **0.041730%** and reduced peak HBM by **1.470071 GiB**. Micro=10 and micro=12 also completed with finite losses and gradients; micro=8 remained the throughput optimum. Full raw summaries, all 343 per-module parity entries, row-level isolated diagnostics, artifact hashes, references, and gates are in `docs/ascendc_pr8_train_bf16.json` (`status: passed`, `verified: true`).
+
+
+## PR #9a: Chunked CE and fused training verification
+
+PR #9a adds Chunked Linear Cross-Entropy and native BF16 `head_gate` training forward/backward to the PR #8c packed QKV path. The backward kernel converts each of the eight gate gradients from FP32 to BF16 through aligned scalar UB casts, then writes two rows with one 16-element (32-byte) aligned copy. Padded output storage handles the final odd row without scalar GM write races or stale UB values.
+
+All builds and measurements ran synchronously in `tile-acc-910:cann9.2.0-beta.2` with `--entrypoint /bin/bash` on physical Die 0 through `/dev/davinci0`, with `ASCEND_RT_VISIBLE_DEVICES` unset. The verified shared object is **1,135,952 bytes** with SHA-256 `d9ecee1b514e6e1001a6c4785ba95d2ba91b03ecf77917c84a871265bf611a84`.
+
+The isolated 257-row `head_gate` test passed every row: output, `d_attention`, and `d_gate` maximum absolute differences were all **0.0**, both gradient cosines were **1.0**, and **257/257 rows passed with 0 stale-UB rows**. Chunked CE used 1,027 rows, vocabulary 36,864, chunk 256, and 966 valid targets. Native loss was **10.514538764953613** versus **10.514537811279297**, an absolute difference of **0.00000095367431640625**; `d_hidden` cosine was **0.9999999403953552** and `d_weight` cosine was **0.9999989867210388**. Both packed QKV layer modes passed with output maximum absolute difference **0.000030517578125**, state difference **0.0**, worst gradient cosine **0.999995768070221**, and all **12/12** gradient checks finite.
+
+Real `base` + `en_sft0` parity used B=4, T=2048, chunk 256, 6,668 target tokens, and all 31 layers. Eager loss was **1.4242435693740845**, Ascend C loss was **1.4246827363967896**, and absolute loss difference was **0.0004391670227050781** (`< 1e-3`). Global gradient cosine was **0.9998317956924438** (`>= 0.9998`), global maximum absolute gradient difference was **0.002842456102371216**, and **343/343 gradient tensors were finite**.
+
+Each sweep configuration used 2 warmups followed by 10 measured optimizer steps. Throughput counts real non-padding tokens; memory is peak allocated HBM reported by Torch-NPU. The eager reference is **31,876.323362 tok/s / 18.488290 GiB at micro=4**.
+
+| Micro | Real tokens | Assistant tokens | tok/s | Assistant tok/s | ms/step | Peak HBM GiB | Speedup vs eager micro=4 | Speedup vs PR #8 same micro |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 81,846 | 67,409 | 37,249.482382 | 30,678.962416 | 219.723859 | 9.214124 | 1.168563× | 1.089128× |
+| 6 | 122,805 | 101,579 | 40,529.889662 | 33,524.576866 | 302.998604 | 13.026315 | 1.271473× | 1.030756× |
+| 8 | 163,715 | 136,763 | 41,514.427332 | 34,680.008706 | 394.356879 | 16.329537 | 1.302359× | 1.033137× |
+| 12 | 245,643 | 204,628 | 43,417.173139 | 36,167.809809 | 565.773822 | 22.921662 | 1.362051× | 1.125579× |
+| 16 | 327,509 | 270,370 | 43,595.593629 | 35,989.669443 | 751.243355 | 29.683698 | 1.367648× | — |
+
+At micro=8, PR #9a improved throughput by **3.313660%** over PR #8's **40,182.902431 tok/s** and reduced peak HBM by **5.139034 GiB (23.937475%)** from **21.468571 GiB**. It used **2.158752 GiB less HBM** than the eager micro=4 reference while delivering **1.302359×** its throughput. Micro=16 completed successfully and was the throughput optimum: **43,595.593629 tok/s**, **1.367648×** eager micro=4 and **1.084929×** PR #8 micro=8. All five sweep configurations had finite losses and gradient norms, and real/assistant token counts matched PR #8 at micro=4, 6, 8, and 12.
+
+The micro=8 profile below covers one optimizer step after two warmups. Category values and intervals are NPU-event milliseconds; wall time was **0.39369642292149365 s**, with loss **1.520229458808899**, gradient norm **1.480730652809143**, and **16.271942 GiB** peak HBM.
+
+| Profile category | Forward ms | Backward ms | Total ms |
+|---|---:|---:|---:|
+| QKV projection | 3.643900 | 8.917480 | 12.561380 |
+| Packed QKV post | 42.495780 | 90.924259 | 133.420040 |
+| TND attention | 15.637360 | 28.061160 | 43.698520 |
+| Head gate + output projection | 11.374920 | 32.820640 | 44.195560 |
+| MLP | 13.875140 | 45.823320 | 59.698460 |
+| LM head + Chunked CE | 9.554520 | 40.376701 | 49.931221 |
+
+| Interval | NPU-event ms |
+|---|---:|
+| Step | 392.710693 |
+| Forward | 109.231644 |
+| Backward | 261.143066 |
+| Gradient clipping | 4.393060 |
+| AdamW | 14.435580 |
+
+Full row-level isolated diagnostics, all 343 per-module parity entries, raw sweep summaries, comparisons, artifact/source hashes, and acceptance gates are in `docs/ascendc_pr9_train_fused.json` (`status: passed`, `verified: true`).

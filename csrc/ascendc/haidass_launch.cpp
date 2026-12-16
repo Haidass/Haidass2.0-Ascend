@@ -21,6 +21,10 @@ extern "C" __global__ __aicore__ void haidass_decode_qkv_post_kvcache_bf16_kerne
 extern "C" __global__ __aicore__ void haidass_head_gate_bf16_kernel(
     GM_ADDR attention, GM_ADDR gate, GM_ADDR output, uint32_t rows);
 
+extern "C" __global__ __aicore__ void haidass_head_gate_bwd_bf16_kernel(
+    GM_ADDR attention, GM_ADDR gate, GM_ADDR gradOutput,
+    GM_ADDR dAttention, GM_ADDR dGate, uint32_t rows);
+
 extern "C" __global__ __aicore__ void haidass_residual_rms_norm_bf16_kernel(
     GM_ADDR residual, GM_ADDR update, GM_ADDR weight, GM_ADDR sumOutput,
     GM_ADDR normOutput, uint32_t rows, float eps);
@@ -115,6 +119,15 @@ void LaunchHeadGateBf16(
 {
     haidass_head_gate_bf16_kernel<<<HaidassBlockCount(rows), nullptr, stream>>>(
         (GM_ADDR)attention, (GM_ADDR)gate, (GM_ADDR)output, rows);
+}
+
+void LaunchHeadGateBackwardBf16(
+    void* attention, void* gate, void* gradOutput, void* dAttention, void* dGate,
+    uint32_t rows, aclrtStream stream)
+{
+    haidass_head_gate_bwd_bf16_kernel<<<HaidassBlockCount((rows + 1) / 2), nullptr, stream>>>(
+        (GM_ADDR)attention, (GM_ADDR)gate, (GM_ADDR)gradOutput,
+        (GM_ADDR)dAttention, (GM_ADDR)dGate, rows);
 }
 
 void LaunchResidualRmsNormBf16(

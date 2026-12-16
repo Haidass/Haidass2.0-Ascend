@@ -27,6 +27,10 @@ void LaunchDecodeQkvPostKvCacheBf16(
 void LaunchHeadGateBf16(
     void* attention, void* gate, void* output, uint32_t rows, aclrtStream stream);
 
+void LaunchHeadGateBackwardBf16(
+    void* attention, void* gate, void* gradOutput, void* dAttention, void* dGate,
+    uint32_t rows, aclrtStream stream);
+
 void LaunchResidualRmsNormBf16(
     void* residual, void* update, void* weight, void* sumOutput, void* normOutput,
     uint32_t rows, float eps, aclrtStream stream);

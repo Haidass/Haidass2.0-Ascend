@@ -522,6 +522,94 @@ private:
     uint32_t rows;
 };
 
+class HeadGateBackwardBf16Kernel {
+public:
+    __aicore__ inline void Init(
+        GM_ADDR attention, GM_ADDR gate, GM_ADDR gradOutput,
+        GM_ADDR dAttention, GM_ADDR dGate, uint32_t rows)
+    {
+        attentionGm.SetGlobalBuffer((__gm__ bfloat16_t*)attention);
+        gateGm.SetGlobalBuffer((__gm__ bfloat16_t*)gate);
+        gradOutputGm.SetGlobalBuffer((__gm__ bfloat16_t*)gradOutput);
+        dAttentionGm.SetGlobalBuffer((__gm__ bfloat16_t*)dAttention);
+        dGateGm.SetGlobalBuffer((__gm__ bfloat16_t*)dGate);
+        this->rows = rows;
+        pipe.InitBuffer(attentionInputBuffer, VALUE_WIDTH * sizeof(bfloat16_t));
+        pipe.InitBuffer(gradInputBuffer, VALUE_WIDTH * sizeof(bfloat16_t));
+        pipe.InitBuffer(dAttentionBuffer, VALUE_WIDTH * sizeof(bfloat16_t));
+        pipe.InitBuffer(gateOutputBuffer, 32 * sizeof(bfloat16_t));
+        pipe.InitBuffer(attentionBuffer, VALUE_WIDTH * sizeof(float));
+        pipe.InitBuffer(gradBuffer, VALUE_WIDTH * sizeof(float));
+        pipe.InitBuffer(workBuffer, VALUE_WIDTH * sizeof(float));
+        pipe.InitBuffer(gateBuffer, 256 * sizeof(float));
+    }
+
+    __aicore__ inline void Process()
+    {
+        LocalTensor<bfloat16_t> attentionInput = attentionInputBuffer.Get<bfloat16_t>();
+        LocalTensor<bfloat16_t> gradInput = gradInputBuffer.Get<bfloat16_t>();
+        LocalTensor<bfloat16_t> dAttention = dAttentionBuffer.Get<bfloat16_t>();
+        LocalTensor<bfloat16_t> dGate = gateOutputBuffer.Get<bfloat16_t>();
+        LocalTensor<float> attention = attentionBuffer.Get<float>();
+        LocalTensor<float> gradOutput = gradBuffer.Get<float>();
+        LocalTensor<float> work = workBuffer.Get<float>();
+        LocalTensor<float> gateWork = gateBuffer.Get<float>();
+        const uint32_t rowPairs = (rows + 1) / 2;
+        for (uint32_t pair = GetBlockIdx(); pair < rowPairs; pair += GetBlockNum()) {
+            const uint32_t rowBase = pair * 2;
+            const uint32_t rowCount = (rowBase + 1 < rows) ? 2 : 1;
+            for (uint32_t pairOffset = 0; pairOffset < rowCount; ++pairOffset) {
+                const uint32_t row = rowBase + pairOffset;
+                DataCopy(attentionInput, attentionGm[(uint64_t)row * VALUE_WIDTH], VALUE_WIDTH);
+                DataCopy(gradInput, gradOutputGm[(uint64_t)row * VALUE_WIDTH], VALUE_WIDTH);
+                for (uint32_t head = 0; head < 8; ++head) {
+                    gateWork.SetValue(head, -ToFloat(gateGm.GetValue(row * 8 + head)));
+                }
+                PipeBarrier<PIPE_ALL>();
+                Cast(attention, attentionInput, RoundMode::CAST_NONE, VALUE_WIDTH);
+                Cast(gradOutput, gradInput, RoundMode::CAST_NONE, VALUE_WIDTH);
+                Exp(gateWork, gateWork, 8);
+                Adds(gateWork, gateWork, 1.0f, 8);
+                Duplicate(gateWork[HEAD_DIM], 1.0f, 8);
+                Div(gateWork, gateWork[HEAD_DIM], gateWork, 8);
+                PipeBarrier<PIPE_ALL>();
+                for (uint32_t head = 0; head < 8; ++head) {
+                    Muls(work[head * HEAD_DIM], gradOutput[head * HEAD_DIM],
+                         gateWork.GetValue(head), HEAD_DIM);
+                    Mul(gradOutput[head * HEAD_DIM], gradOutput[head * HEAD_DIM],
+                        attention[head * HEAD_DIM], HEAD_DIM);
+                    ReduceSum(gateWork[16 + head], gradOutput[head * HEAD_DIM],
+                              gateWork[128], HEAD_DIM);
+                }
+                PipeBarrier<PIPE_ALL>();
+                Sub(gateWork[8], gateWork[HEAD_DIM], gateWork, 8);
+                Mul(gateWork, gateWork, gateWork[8], 8);
+                Mul(gateWork[16], gateWork[16], gateWork, 8);
+                Cast(dAttention, work, RoundMode::CAST_RINT, VALUE_WIDTH);
+                PipeBarrier<PIPE_ALL>();
+                DataCopy(dAttentionGm[(uint64_t)row * VALUE_WIDTH], dAttention, VALUE_WIDTH);
+                for (uint32_t head = 0; head < 8; ++head) {
+                    gateWork.SetValue(32, gateWork.GetValue(16 + head));
+                    PipeBarrier<PIPE_ALL>();
+                    Cast(dGate[16], gateWork[32], RoundMode::CAST_RINT, 1);
+                    PipeBarrier<PIPE_ALL>();
+                    dGate.SetValue(pairOffset * 8 + head, dGate[16].GetValue(0));
+                }
+                PipeBarrier<PIPE_ALL>();
+            }
+            DataCopy(dGateGm[(uint64_t)rowBase * 8], dGate, 16);
+            PipeBarrier<PIPE_ALL>();
+        }
+    }
+
+private:
+    TPipe pipe;
+    TBuf<TPosition::VECCALC> attentionInputBuffer, gradInputBuffer, dAttentionBuffer;
+    TBuf<TPosition::VECCALC> gateOutputBuffer, attentionBuffer, gradBuffer, workBuffer, gateBuffer;
+    GlobalTensor<bfloat16_t> attentionGm, gateGm, gradOutputGm, dAttentionGm, dGateGm;
+    uint32_t rows;
+};
+
 class ResidualRmsNormBf16Kernel {
 public:
     __aicore__ inline void Init(
@@ -625,6 +713,16 @@ extern "C" __global__ __aicore__ void haidass_head_gate_bf16_kernel(
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
     HeadGateBf16Kernel op;
     op.Init(attention, gate, output, rows);
+    op.Process();
+}
+
+extern "C" __global__ __aicore__ void haidass_head_gate_bwd_bf16_kernel(
+    GM_ADDR attention, GM_ADDR gate, GM_ADDR gradOutput,
+    GM_ADDR dAttention, GM_ADDR dGate, uint32_t rows)
+{
+    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
+    HeadGateBackwardBf16Kernel op;
+    op.Init(attention, gate, gradOutput, dAttention, dGate, rows);
     op.Process();
 }
 
@@ -929,14 +1027,14 @@ private:
         PipeBarrier<PIPE_ALL>();
         for (uint32_t head = 0; head < 8; ++head) {
             const uint32_t base = offset + head * HEAD_DIM;
-            for (uint32_t column = 0; column < ROPE_HALF; ++column) {
-                const float left = values.GetValue(base + column);
-                const float right = values.GetValue(base + column + ROPE_HALF);
-                const float cosine = cosLocal.GetValue(column);
-                const float sine = sinLocal.GetValue(column);
-                values.SetValue(base + column, left * cosine - right * sine);
-                values.SetValue(base + column + ROPE_HALF, left * sine + right * cosine);
-            }
+            Adds(work[base], values[base], 0.0f, ROPE_DIM);
+            Mul(values[base], work[base], cosLocal, ROPE_HALF);
+            Mul(values[base + ROPE_HALF], work[base], sinLocal, ROPE_HALF);
+            Mul(work[base], work[base + ROPE_HALF], sinLocal, ROPE_HALF);
+            Mul(work[base + ROPE_HALF], work[base + ROPE_HALF], cosLocal, ROPE_HALF);
+            Sub(values[base], values[base], work[base], ROPE_HALF);
+            Add(values[base + ROPE_HALF], values[base + ROPE_HALF],
+                work[base + ROPE_HALF], ROPE_HALF);
         }
         PipeBarrier<PIPE_ALL>();
     }
