@@ -29,6 +29,19 @@ extern "C" __global__ __aicore__ void haidass_residual_rms_norm_bf16_kernel(
     GM_ADDR residual, GM_ADDR update, GM_ADDR weight, GM_ADDR sumOutput,
     GM_ADDR normOutput, uint32_t rows, float eps);
 
+extern "C" __global__ __aicore__ void haidass_residual_rms_norm_train_fwd_kernel(
+    GM_ADDR residual, GM_ADDR update, GM_ADDR weight, GM_ADDR sumOutput,
+    GM_ADDR normOutput, GM_ADDR invRmsOutput, GM_ADDR normFloatOutput,
+    uint32_t rows, float eps, uint32_t updateBf16);
+
+extern "C" __global__ __aicore__ void haidass_residual_rms_norm_train_bwd_kernel(
+    GM_ADDR dNormOutput, GM_ADDR dSumUpstream, GM_ADDR sumOutput, GM_ADDR invRms,
+    GM_ADDR weight, GM_ADDR dSumTotal, GM_ADDR dWeightPartials, uint32_t rows,
+    uint32_t gradBf16);
+
+extern "C" __global__ __aicore__ void haidass_residual_rms_norm_train_reduce_kernel(
+    GM_ADDR partials, GM_ADDR dWeight, uint32_t blocks);
+
 extern "C" __global__ __aicore__ void haidass_packed_qkv_post_fwd_kernel(
     GM_ADDR raw, GM_ADDR canon, GM_ADDR qNorm, GM_ADDR kNorm, GM_ADDR cos,
     GM_ADDR sin, GM_ADDR v0, GM_ADDR valueMix, GM_ADDR m1, GM_ADDR m2,
@@ -141,6 +154,32 @@ void LaunchResidualRmsNormBf16(
     haidass_residual_rms_norm_bf16_kernel<<<HaidassBlockCount(rows), nullptr, stream>>>(
         (GM_ADDR)residual, (GM_ADDR)update, (GM_ADDR)weight,
         (GM_ADDR)sumOutput, (GM_ADDR)normOutput, rows, eps);
+}
+
+void LaunchResidualRmsNormTrainFwd(
+    void* residual, void* update, void* weight, void* sumOutput, void* normOutput,
+    void* invRmsOutput, void* normFloatOutput, uint32_t rows, float eps,
+    uint32_t updateBf16, aclrtStream stream)
+{
+    const uint32_t blocks = HaidassBlockCount((rows + 7) / 8);
+    haidass_residual_rms_norm_train_fwd_kernel<<<blocks, nullptr, stream>>>(
+        (GM_ADDR)residual, (GM_ADDR)update, (GM_ADDR)weight,
+        (GM_ADDR)sumOutput, (GM_ADDR)normOutput, (GM_ADDR)invRmsOutput,
+        (GM_ADDR)normFloatOutput, rows, eps, updateBf16);
+}
+
+void LaunchResidualRmsNormTrainBwd(
+    void* dNormOutput, void* dSumUpstream, void* sumOutput, void* invRms,
+    void* weight, void* dSumTotal, void* dWeightPartials, void* dWeight,
+    uint32_t rows, uint32_t gradBf16, aclrtStream stream)
+{
+    const uint32_t blocks = HaidassBlockCount((rows + 7) / 8);
+    haidass_residual_rms_norm_train_bwd_kernel<<<blocks, nullptr, stream>>>(
+        (GM_ADDR)dNormOutput, (GM_ADDR)dSumUpstream, (GM_ADDR)sumOutput,
+        (GM_ADDR)invRms, (GM_ADDR)weight, (GM_ADDR)dSumTotal,
+        (GM_ADDR)dWeightPartials, rows, gradBf16);
+    haidass_residual_rms_norm_train_reduce_kernel<<<1, nullptr, stream>>>(
+        (GM_ADDR)dWeightPartials, (GM_ADDR)dWeight, blocks);
 }
 
 void LaunchPackedQkvPostFwd(

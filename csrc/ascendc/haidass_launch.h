@@ -35,6 +35,16 @@ void LaunchResidualRmsNormBf16(
     void* residual, void* update, void* weight, void* sumOutput, void* normOutput,
     uint32_t rows, float eps, aclrtStream stream);
 
+void LaunchResidualRmsNormTrainFwd(
+    void* residual, void* update, void* weight, void* sumOutput, void* normOutput,
+    void* invRmsOutput, void* normFloatOutput, uint32_t rows, float eps,
+    uint32_t updateBf16, aclrtStream stream);
+
+void LaunchResidualRmsNormTrainBwd(
+    void* dNormOutput, void* dSumUpstream, void* sumOutput, void* invRms,
+    void* weight, void* dSumTotal, void* dWeightPartials, void* dWeight,
+    uint32_t rows, uint32_t gradBf16, aclrtStream stream);
+
 void LaunchPackedQkvPostFwd(
     void* raw, void* canon, void* qNorm, void* kNorm, void* cos, void* sin,
     void* v0, void* valueMix, void* m1, void* m2,

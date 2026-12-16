@@ -458,3 +458,20 @@ PR #14 keeps the exact `sort_sum` sampler and FP32 shared-prefix prefill broadca
 | PR #14, PR #13-exact 1024 | 22.311494 | 6,940.555845 | 6,287.357954 | 11,473.906932 | 0 | 51 |
 
 The 640 run used 17 host synchronizations per 128-step batch instead of 128, captured once only on batch 0, and sustained **17.845179 / 17.836908 / 17.813614 ms/step** on batches 1/2/3. Both full runs passed **1,024/1,024** finite-logprob, non-empty-output, zero-replacement-character, token/logprob-length, and deterministic-ordering checks. Projected six-die 640 throughput is **48,329.503577 tok/s decode / 39,242.589209 tok/s end-to-end** for the cold four-batch aggregate, or **52,241.348438 / 45,860.056376 tok/s** in steady state (86,137.764456 executed tok/s). Cleanup verified **0** `extra-info/`, **0** `docs/.multi-die-*`, and **0** JSONL files under `docs/`.
+
+## PR #15: fused residual + RMSNorm training forward/backward
+
+PR #15 fuses residual addition, RMSNorm, inverse-RMS caching, residual/update gradients, and N-gram-safe weight-gradient reduction. Verification ran synchronously on physical Die 0 with `ASCEND_RT_VISIBLE_DEVICES` unset. The shared object is **1,194,696 bytes**, SHA-256 `3ee83222cf8cb00c797e1502d3adadc56e9b03f46006ee6510caf60accda5363`; the complete report is `docs/ascendc_pr15_residual_rms_train.json` (`status: passed`, `verified: true`).
+
+- **Isolated parity and 5× stress**: every `N=16,384` / odd-tail `N=257`, BF16/FP32 case had **0/5 failures** (**0/20 total**); minimum `d_sum_cosine = 0.9999999403953552`, minimum `d_weight_cosine = 0.9999998807907104`, and repeat maximum absolute difference `0.0`. Across **62 calls**, eager NPU-event time was **20.739940643310547 ms** versus fused **13.943120002746582 ms**: **6.796820640563965 ms / 32.77164943457159% reduction, 1.4874677001435184×**.
+- **Real-data trainable-N-gram parity (`micro=8`, `ngram_lr_scale=0.1`)**: eager loss `1.4922919273376465` vs Ascend C `1.4921988248825073` (`abs_diff = 9.310245513916016e-05`), `global_grad_cosine = 0.9998812675476074`, `ngram_table_grad_cosine = 0.9998946785926819`, **344/344 finite gradients**, and **0 CANN `507035` errors**.
+- **NPU hardware-event profile (`micro=8`)**: total step **385.1507873535156 ms → 376.2618408203125 ms** (**8.888946533203125 ms / 2.307913374468657% reduction**). Fused `residual_rms_norm` measured **6.633279986679554 ms forward + 10.741839960217476 ms backward = 17.37511994689703 ms**.
+- **1-die end-to-end training vs PR #11** (`ngram_lr_scale=0.1`, `--use-ascendc --fused-adamw`, 2 warmup + 10 measured steps):
+
+| Micro | PR #11 tok/s | PR #15 tok/s | Throughput change | PR #15 ms/step | Peak HBM GiB |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 37959.2669367734 | **39189.55406446243** | **3.241071883022%** | 208.84646930499002 | 9.718475818634033 |
+| 8 | 42505.52579401727 | **43495.35726100199** | **2.328712440310631%** | 376.3964944984764 | 16.569178104400635 |
+| 16 | 44748.80327610713 | **45546.989635808735** | **1.7837043703195155%** | 719.0574011998251 | 29.475749969482422 |
+
+Cleanup verified **0** `extra-info/` directories, **0** `docs/.multi-die-*` paths, and **0** JSONL files under `docs/`.

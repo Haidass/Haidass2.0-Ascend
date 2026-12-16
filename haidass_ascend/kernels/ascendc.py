@@ -116,6 +116,48 @@ def haidass_residual_rms_norm_bf16_ascendc(residual, update, weight, eps):
     )
 
 
+def haidass_residual_rms_norm_train_fwd_ascendc(residual, update, weight, eps):
+    return _extension().haidass_residual_rms_norm_train_fwd_ascendc(
+        _dense(residual), _dense(update), _dense(weight), float(eps)
+    )
+
+
+def haidass_residual_rms_norm_train_bwd_ascendc(
+    d_norm_out, d_sum_upstream, sum_out, inv_rms, weight,
+):
+    return _extension().haidass_residual_rms_norm_train_bwd_ascendc(
+        _dense(d_norm_out), _dense(d_sum_upstream), _dense(sum_out),
+        _dense(inv_rms), _dense(weight),
+    )
+
+
+class FusedResidualRmsNormFn(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, residual, update, weight, eps):
+        outputs = haidass_residual_rms_norm_train_fwd_ascendc(
+            residual, update, weight, eps
+        )
+        sum_out, norm_out, inv_rms = outputs[:3]
+        ctx.save_for_backward(sum_out, inv_rms, weight)
+        return sum_out, norm_out
+
+    @staticmethod
+    def backward(ctx, d_sum_upstream, d_norm_out):
+        sum_out, inv_rms, weight = ctx.saved_tensors
+        if d_sum_upstream is None:
+            d_sum_upstream = torch.zeros_like(sum_out)
+        if d_norm_out is None:
+            d_norm_out = torch.zeros_like(sum_out, dtype=torch.bfloat16)
+        d_sum_total, d_weight = haidass_residual_rms_norm_train_bwd_ascendc(
+            d_norm_out, d_sum_upstream, sum_out, inv_rms, weight
+        )
+        return d_sum_total, d_sum_total, d_weight, None
+
+
+def fused_residual_rms_norm(residual, update, weight, eps):
+    return FusedResidualRmsNormFn.apply(residual, update, weight, float(eps))
+
+
 def haidass_packed_qkv_post_fwd_ascendc(
     raw, canon, q_norm, k_norm, cos, sin, v0, value_mix, m1, m2,
     eps, first_layer,
@@ -198,6 +240,9 @@ __all__ = [
     "haidass_head_gate_bf16_ascendc",
     "haidass_head_gate_train_bf16_ascendc",
     "haidass_residual_rms_norm_bf16_ascendc",
+    "haidass_residual_rms_norm_train_fwd_ascendc",
+    "haidass_residual_rms_norm_train_bwd_ascendc",
+    "fused_residual_rms_norm",
     "haidass_packed_qkv_post_fwd_ascendc",
     "haidass_packed_qkv_post_bwd_ascendc",
     "haidass_packed_qkv_post_fwd_bf16_ascendc",

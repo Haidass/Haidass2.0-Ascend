@@ -9,7 +9,8 @@ from safetensors.torch import save_file
 from core import build, Fast, ids_for, cpu_batch, prepare, to_device, BASE
 from haidass_ascend.kernels.packed_qkv_autograd import packed_qkv_post
 from haidass_ascend.kernels.ascendc import (
-    haidass_head_gate_train_bf16_ascendc, haidass_ngram_lookup_train_ascendc,
+    fused_residual_rms_norm, haidass_head_gate_train_bf16_ascendc,
+    haidass_ngram_lookup_train_ascendc,
 )
 from haidass_ascend.kernels.chunked_ce import chunked_linear_cross_entropy
 
@@ -127,6 +128,10 @@ class Packed(torch.nn.Module):
         cos,sin=cs.unbind(0)
         def rms(z,mod):
             return torch_npu.npu_rms_norm(z.float(),mod.weight,mod.eps)[0]
+        def residual_rms(h,update,mod):
+            h,update=self.profile_start('residual_rms_norm',h,update)
+            h,z=fused_residual_rms_norm(h,update,mod.weight,mod.eps)
+            return self.profile_end('residual_rms_norm',h,z)
         def rope(z):
             a,b=z[...,:32].chunk(2,-1)
             return torch.cat((a*cos-b*sin,a*sin+b*cos,z[...,32:]),-1)
@@ -141,7 +146,8 @@ class Packed(torch.nn.Module):
                     embedded=F.embedding(gram,ng.table)
                 h=h+F.linear(embedded,ng.proj).float()
             a=blk.self_attn
-            z=rms(h,blk.input_layernorm)
+            if not self.use_ascendc or i==0 or i==2:
+                z=rms(h,blk.input_layernorm)
             z_qkv,=self.profile_start('qkv_proj',z)
             raw=a.qkv_proj(z_qkv)
             raw,=self.profile_end('qkv_proj',raw)
@@ -176,12 +182,19 @@ class Packed(torch.nn.Module):
                 gated=o_gate.view(B,T,8,64).float()*gate
             projected=a.o_proj(gated.reshape(B,T,512))
             projected,=self.profile_end('head_gate_o_proj',projected)
-            h=h+projected.float()
-            z_mlp,=self.profile_start('MLP',rms(h,blk.post_attention_layernorm))
+            if self.use_ascendc:
+                h,z_mlp=residual_rms(h,projected,blk.post_attention_layernorm)
+            else:
+                h=h+projected.float()
+                z_mlp=rms(h,blk.post_attention_layernorm)
+            z_mlp,=self.profile_start('MLP',z_mlp)
             g=blk.mlp.gate_up_proj(z_mlp)
             down=blk.mlp.down_proj(torch_npu.npu_swiglu(g,dim=-1))
             down,=self.profile_end('MLP',down)
-            h=h+down.float()
+            if self.use_ascendc and i+1<len(m.layers) and i+1!=2:
+                h,z=residual_rms(h,down,m.layers[i+1].input_layernorm)
+            else:
+                h=h+down.float()
         h=rms(h.flatten(0,1).index_select(0,take),m.norm)
         h,=self.profile_start('lm_head_CrossEntropy',h)
         if self.use_ascendc and self.ce_chunk:

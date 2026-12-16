@@ -21,6 +21,15 @@ void CheckBfloat16(const at::Tensor& tensor, const char* name)
     TORCH_CHECK(tensor.is_contiguous(), name, " must be contiguous");
 }
 
+void CheckFloatOrBfloat16(const at::Tensor& tensor, const char* name)
+{
+    TORCH_CHECK(tensor.device().type() == c10::DeviceType::PrivateUse1,
+                name, " must be an NPU tensor");
+    TORCH_CHECK(tensor.scalar_type() == at::kFloat || tensor.scalar_type() == at::kBFloat16,
+                name, " must be float32 or bfloat16");
+    TORCH_CHECK(tensor.is_contiguous(), name, " must be contiguous");
+}
+
 void CheckInt64(const at::Tensor& tensor, const char* name)
 {
     TORCH_CHECK(tensor.device().type() == c10::DeviceType::PrivateUse1,
@@ -265,6 +274,63 @@ std::vector<at::Tensor> ResidualRmsNormBf16(
     return {sum, norm};
 }
 
+std::vector<at::Tensor> ResidualRmsNormTrainFwd(
+    at::Tensor residual, at::Tensor update, at::Tensor weight, double eps)
+{
+    CheckFloat(residual, "residual");
+    CheckFloatOrBfloat16(update, "update");
+    CheckFloat(weight, "weight");
+    TORCH_CHECK(residual.dim() >= 1 && residual.size(-1) == 512 &&
+                residual.sizes() == update.sizes() && residual.numel() > 0,
+                "residual/update must have matching nonempty shapes with width 512");
+    TORCH_CHECK(weight.numel() == 512, "weight must contain 512 values");
+    const uint32_t rows = residual.numel() / 512;
+    at::Tensor sum = at::empty_like(residual);
+    at::Tensor norm = at::empty(residual.sizes(), residual.options().dtype(at::kBFloat16));
+    at::Tensor invRms = at::empty({rows}, residual.options());
+    const bool floatVerification = update.scalar_type() == at::kFloat;
+    at::Tensor normFloat = floatVerification ?
+        at::empty_like(residual) : at::empty({0}, residual.options());
+    LaunchResidualRmsNormTrainFwd(
+        residual.data_ptr(), update.data_ptr(), weight.data_ptr(),
+        sum.data_ptr(), norm.data_ptr(), invRms.data_ptr(), normFloat.data_ptr(), rows,
+        static_cast<float>(eps), update.scalar_type() == at::kBFloat16,
+        c10_npu::getCurrentNPUStream(residual.device().index()).stream());
+    if (floatVerification) {
+        return {sum, norm, invRms, normFloat};
+    }
+    return {sum, norm, invRms};
+}
+
+std::vector<at::Tensor> ResidualRmsNormTrainBwd(
+    at::Tensor dNormOutput, at::Tensor dSumUpstream, at::Tensor sumOutput,
+    at::Tensor invRms, at::Tensor weight)
+{
+    CheckFloatOrBfloat16(dNormOutput, "d_norm_out");
+    CheckFloat(dSumUpstream, "d_sum_upstream");
+    CheckFloat(sumOutput, "sum_out");
+    CheckFloat(invRms, "inv_rms");
+    CheckFloat(weight, "weight");
+    TORCH_CHECK(sumOutput.dim() >= 1 && sumOutput.size(-1) == 512 &&
+                sumOutput.numel() > 0 && dNormOutput.sizes() == sumOutput.sizes() &&
+                dSumUpstream.sizes() == sumOutput.sizes(),
+                "backward matrices must have matching nonempty shapes with width 512");
+    const uint32_t rows = sumOutput.numel() / 512;
+    TORCH_CHECK(invRms.numel() == rows, "inv_rms must contain one value per row");
+    TORCH_CHECK(weight.numel() == 512, "weight must contain 512 values");
+    const uint32_t blocks = HaidassBlockCount((rows + 7) / 8);
+    at::Tensor dSumTotal = at::empty_like(sumOutput);
+    at::Tensor dWeightPartials = at::empty({blocks, 512}, sumOutput.options());
+    at::Tensor dWeight = at::empty_like(weight);
+    LaunchResidualRmsNormTrainBwd(
+        dNormOutput.data_ptr(), dSumUpstream.data_ptr(), sumOutput.data_ptr(),
+        invRms.data_ptr(), weight.data_ptr(), dSumTotal.data_ptr(),
+        dWeightPartials.data_ptr(), dWeight.data_ptr(), rows,
+        dNormOutput.scalar_type() == at::kBFloat16,
+        c10_npu::getCurrentNPUStream(sumOutput.device().index()).stream());
+    return {dSumTotal, dWeight};
+}
+
 std::vector<at::Tensor> PackedQkvPostFwd(
     at::Tensor raw, at::Tensor canon, at::Tensor qNorm, at::Tensor kNorm,
     at::Tensor cos, at::Tensor sin, at::Tensor v0, at::Tensor valueMix,
@@ -459,6 +525,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, module)
     module.def("haidass_head_gate_bf16_ascendc", &HeadGateBf16);
     module.def("haidass_head_gate_bwd_bf16_ascendc", &HeadGateBackwardBf16);
     module.def("haidass_residual_rms_norm_bf16_ascendc", &ResidualRmsNormBf16);
+    module.def("haidass_residual_rms_norm_train_fwd_ascendc", &ResidualRmsNormTrainFwd);
+    module.def("haidass_residual_rms_norm_train_bwd_ascendc", &ResidualRmsNormTrainBwd);
     module.def("haidass_packed_qkv_post_fwd_ascendc", &PackedQkvPostFwd);
     module.def("haidass_packed_qkv_post_bwd_ascendc", &PackedQkvPostBwd);
     module.def("haidass_packed_qkv_post_fwd_bf16_ascendc", &PackedQkvPostFwdBf16);
