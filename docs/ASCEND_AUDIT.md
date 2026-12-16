@@ -534,3 +534,19 @@ Cleanup verified **0** `extra-info/` directories, **0** `docs/.multi-die-*` path
   - `micro=16`: `51,192.2 → 53,228.0 tok/s` (**+3.98%**, `615.29 ms/step`), passing the **53,000 tok/s** target.
 - **Micro-8 Hardware Event Profile**: `head_gate_o_proj` forward `10.32 → 5.17 ms` (**-49.91%**), backward `21.01 → 18.13 ms` (**-13.72%**), and `packed_qkv_post` forward `42.30 → 38.99 ms` (**-7.83%**). Full step: `337.56 → 326.05 ms` (**-3.41%**).
 - **Report**: `docs/ascendc_pr19_vector_fwd_bwd.json` (`status: passed`, `verified: true`). Cleanup verified **0** `export_only_prof_dir`, **0** `__pycache__`, **0** `extra-info/`, **0** `docs/.multi-die-*`, and **0** JSONL files under `docs/`.
+
+
+## PR #20 — Six-Row BF16 `packed_qkv_post` Backward with Cached History Rows
+
+- **Optimization**: `haidass_packed_qkv_post_bwd_bf16_kernel` uses six-row BF16 tiles while FP32 retains four-row tiles. A single-buffered output queue frees UB for two FP32 history-row buffers, eliminating the second previous-row cast or GM load for each lag. BF16 uses **163,488 bytes UB** with **352 bytes headroom**; FP32 uses **159,008 bytes**. Both have compile-time `<= 160 KiB` assertions and preserve per-head reduction order.
+- **Artifact**: `haidass_ascend_c.cpython-312-aarch64-linux-gnu.so`, **1,182,800 bytes**, SHA-256 `76265f9026c8e7d4d5dc8b0efc0f3db672b6fd4bdf7f73659912d72c4b04b9ba`.
+- **Verification (physical Die 0 only, synchronous, port 29520)**:
+  - Head-gate and packed-QKV FP32/BF16 edge cases at lengths `[1, 2, 7, 16, 31, 64, 257, 2048]`: **0 failures** across document boundaries and layer 0/1. Combined determinism: **20/20 exact**, `max_abs_diff = 0.0`.
+  - Real-data trainable N-gram parity (`micro=8, T=2048`): `loss_abs_diff = 9.334087e-05 < 2e-4`, `global_grad_cosine = 0.9998819 >= 0.9998`, trainable-table cosine `0.9999098`, **344/344 finite gradients**, and **0 CANN `507035` errors**.
+- **End-to-End Benchmarks vs PR #19** (`T=2048`, `ce_chunk=2048`, `grad_clip=fused`, 2 warmup + 10 measured steps):
+  - `micro=4`: `44,125.2 → 44,160.8 tok/s` (**+0.08%**, `185.34 ms/step`, `11.10 GiB`)
+  - `micro=8`: `50,342.2 → 50,806.4 tok/s` (**+0.92%**, `322.23 ms/step`, `17.99 GiB`)
+  - `micro=16`: `53,228.0 → 53,596.5 tok/s` (**+0.69%**, `611.06 ms/step`, `30.90 GiB`); the **55,000 tok/s** stretch target was not reached.
+- **Micro-8 Hardware Event Profile**: `packed_qkv_post` backward `72.89 → 69.85 ms` (**-4.17%**) and total `111.88 → 108.77 ms` (**-2.78%**); full step `326.05 → 323.87 ms` (**-0.67%**). Isolated packed backward improved `2.2693 → 2.1660 ms/layer` (**-4.56%**).
+- **MLP Diagnosis**: Native-operator probing found contiguous intermediates. Across 31 layers, backward sub-costs were approximately **13.41 ms gate/up projection**, **12.45 ms down projection**, and **9.00 ms SwiGLU derivative**. The 3.3× forward/backward ratio is dominated by the two backward projection GEMMs and SwiGLU derivative; no cast, chunk-copy, or layout-copy hotspot was observed.
+- **Report**: `docs/ascendc_pr20_bwd_accel.json` (`status: passed`, `verified: true`). Cleanup verified **0** `export_only_prof_dir`, **0** `__pycache__`, **0** `extra-info/`, **0** `docs/.multi-die-*`, **0** JSONL files under `docs/`, and **0** `/tmp/haidass-pr20-*` directories.

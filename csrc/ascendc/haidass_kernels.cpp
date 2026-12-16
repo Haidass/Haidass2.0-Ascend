@@ -1838,15 +1838,15 @@ constexpr uint32_t PACKED_BWD_OUT_ROWS = 2;
 
 template <typename T>
 class PackedQkvBackwardTiledKernel {
-    static constexpr uint32_t TILE_ROWS = PACKED_BWD_TILE_ROWS;
+    static constexpr uint32_t TILE_ROWS = sizeof(T) == 2 ? 6 : PACKED_BWD_TILE_ROWS;
     static constexpr uint32_t UB_BYTES =
         2 * TILE_ROWS * QKV_WIDTH * sizeof(T) +
-        2 * PACKED_BWD_OUT_ROWS * QKV_WIDTH * sizeof(float) +
+        PACKED_BWD_OUT_ROWS * QKV_WIDTH * sizeof(float) +
         2 * TILE_ROWS * ROPE_HALF * sizeof(float) +
         TILE_ROWS * VALUE_WIDTH * sizeof(float) +
         (3 * QKV_WIDTH + QKV_WIDTH + 2 * VALUE_WIDTH + QKV_WIDTH +
          QKV_BACKWARD_PARTIAL_WIDTH + QKV_WIDTH + 2 * HEAD_DIM + TILE_ROWS * 16 +
-         2 * QKV_WIDTH) * sizeof(float) +
+         4 * QKV_WIDTH) * sizeof(float) +
         (sizeof(T) == 2 ?
          (PACKED_BWD_OUT_ROWS * QKV_WIDTH + TILE_ROWS * VALUE_WIDTH) * sizeof(T) : 0);
     static_assert(UB_BYTES <= 160 * 1024, "packed QKV backward UB exceeds 160 KiB");
@@ -1880,7 +1880,7 @@ public:
         this->firstLayer = firstLayer;
         pipe.InitBuffer(rawQueue, 1, TILE_ROWS * QKV_WIDTH * sizeof(T));
         pipe.InitBuffer(gradQueue, 1, TILE_ROWS * QKV_WIDTH * sizeof(T));
-        pipe.InitBuffer(outputQueue, 2, PACKED_BWD_OUT_ROWS * QKV_WIDTH * sizeof(float));
+        pipe.InitBuffer(outputQueue, 1, PACKED_BWD_OUT_ROWS * QKV_WIDTH * sizeof(float));
         pipe.InitBuffer(cosQueue, 1, TILE_ROWS * ROPE_HALF * sizeof(float));
         pipe.InitBuffer(sinQueue, 1, TILE_ROWS * ROPE_HALF * sizeof(float));
         pipe.InitBuffer(v0Buffer, TILE_ROWS * VALUE_WIDTH * sizeof(float));
@@ -1894,6 +1894,8 @@ public:
         pipe.InitBuffer(invRmsBuffer, TILE_ROWS * 16 * sizeof(float));
         pipe.InitBuffer(rawFloatBuffer, QKV_WIDTH * sizeof(float));
         pipe.InitBuffer(gradFloatBuffer, QKV_WIDTH * sizeof(float));
+        pipe.InitBuffer(previous1Buffer, QKV_WIDTH * sizeof(float));
+        pipe.InitBuffer(previous2Buffer, QKV_WIDTH * sizeof(float));
         if constexpr (sizeof(T) == 2) {
             pipe.InitBuffer(outputInputBuffer,
                             PACKED_BWD_OUT_ROWS * QKV_WIDTH * sizeof(bfloat16_t));
@@ -2008,10 +2010,17 @@ private:
                 }
                 LocalTensor<float> dCombined = output[index * QKV_WIDTH];
                 LocalTensor<float> state = v0Local[localRow * VALUE_WIDTH];
+                LocalTensor<float> previous1 = previous1Buffer.Get<float>();
+                LocalTensor<float> previous2 = previous2Buffer.Get<float>();
                 const float mask1 = m1Gm.GetValue(row);
                 const float mask2 = m2Gm.GetValue(row);
-                Combine(current, rawLocal, canonLocal, work, combined,
-                        localRow, row, mask1, mask2);
+                if (mask1 != 0.0f) {
+                    LoadPrevious(previous1, rawLocal, localRow, row, 1);
+                }
+                if (mask2 != 0.0f) {
+                    LoadPrevious(previous2, rawLocal, localRow, row, 2);
+                }
+                Combine(current, previous1, previous2, canonLocal, work, combined, mask1, mask2);
                 BackwardRmsRope(combined, gradOutput, qNorm,
                                 cosLocal[localRow * ROPE_HALF], sinLocal[localRow * ROPE_HALF],
                                 scratch, work, invRms[localRow * 16], dCombined, partial, 0,
@@ -2045,14 +2054,12 @@ private:
                 Mul(work, dCombined, current, QKV_WIDTH);
                 Add(partial, partial, work, QKV_WIDTH);
                 if (mask1 != 0.0f) {
-                    LoadPrevious(work, rawLocal, localRow, row, 1);
-                    Mul(work, dCombined, work, QKV_WIDTH);
+                    Mul(work, dCombined, previous1, QKV_WIDTH);
                     Muls(work, work, mask1, QKV_WIDTH);
                     Add(partial[QKV_WIDTH], partial[QKV_WIDTH], work, QKV_WIDTH);
                 }
                 if (mask2 != 0.0f) {
-                    LoadPrevious(work, rawLocal, localRow, row, 2);
-                    Mul(work, dCombined, work, QKV_WIDTH);
+                    Mul(work, dCombined, previous2, QKV_WIDTH);
                     Muls(work, work, mask2, QKV_WIDTH);
                     Add(partial[2 * QKV_WIDTH], partial[2 * QKV_WIDTH], work, QKV_WIDTH);
                 }
@@ -2120,22 +2127,19 @@ private:
     }
 
     __aicore__ inline void Combine(
-        LocalTensor<float> current, LocalTensor<T> rawLocal,
-        LocalTensor<float> canonLocal, LocalTensor<float> work,
-        LocalTensor<float> combined, uint32_t localRow, uint32_t row,
-        float mask1, float mask2)
+        LocalTensor<float> current, LocalTensor<float> previous1,
+        LocalTensor<float> previous2, LocalTensor<float> canonLocal,
+        LocalTensor<float> work, LocalTensor<float> combined, float mask1, float mask2)
     {
         Mul(combined, current, canonLocal, QKV_WIDTH);
         Add(combined, combined, current, QKV_WIDTH);
         if (mask1 != 0.0f) {
-            LoadPrevious(work, rawLocal, localRow, row, 1);
-            Mul(work, work, canonLocal[QKV_WIDTH], QKV_WIDTH);
+            Mul(work, previous1, canonLocal[QKV_WIDTH], QKV_WIDTH);
             Muls(work, work, mask1, QKV_WIDTH);
             Add(combined, combined, work, QKV_WIDTH);
         }
         if (mask2 != 0.0f) {
-            LoadPrevious(work, rawLocal, localRow, row, 2);
-            Mul(work, work, canonLocal[2 * QKV_WIDTH], QKV_WIDTH);
+            Mul(work, previous2, canonLocal[2 * QKV_WIDTH], QKV_WIDTH);
             Muls(work, work, mask2, QKV_WIDTH);
             Add(combined, combined, work, QKV_WIDTH);
         }
@@ -2193,11 +2197,12 @@ private:
 
     TPipe pipe;
     TQue<TPosition::VECIN, 1> rawQueue, gradQueue, cosQueue, sinQueue;
-    TQue<TPosition::VECOUT, 2> outputQueue;
+    TQue<TPosition::VECOUT, 1> outputQueue;
     TBuf<TPosition::VECCALC> v0Buffer, canonBuffer, workBuffer;
     TBuf<TPosition::VECCALC> qNormBuffer, kNormBuffer, combinedBuffer;
     TBuf<TPosition::VECCALC> partialBuffer, scratchBuffer, invRmsBuffer;
-    TBuf<TPosition::VECCALC> rawFloatBuffer, gradFloatBuffer, outputInputBuffer, v0InputBuffer;
+    TBuf<TPosition::VECCALC> rawFloatBuffer, gradFloatBuffer, previous1Buffer, previous2Buffer;
+    TBuf<TPosition::VECCALC> outputInputBuffer, v0InputBuffer;
     GlobalTensor<T> rawGm, v0Gm, gradQGm, gradKGm, gradVGm, dCombinedGm, dV0Gm;
     GlobalTensor<float> canonGm, qNormGm, kNormGm, cosGm, sinGm;
     GlobalTensor<float> invRmsGm, valueMixGm, m1Gm, m2Gm, partialsGm;
