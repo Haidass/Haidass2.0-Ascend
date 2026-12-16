@@ -1,0 +1,289 @@
+{
+  "status": "passed",
+  "verified": true,
+  "passed": true,
+  "pr": "10",
+  "requested_device": "/dev/davinci0",
+  "physical_die": 0,
+  "device": "npu:0",
+  "devices": [
+    "/dev/davinci0",
+    "/dev/davinci_manager",
+    "/dev/devmm_svm",
+    "/dev/hisi_hdc"
+  ],
+  "ascend_rt_visible_devices": null,
+  "docker_image": "tile-acc-910:cann9.2.0-beta.2",
+  "entrypoint": "/bin/bash",
+  "execution": "assembled synchronously from completed Die 0 parity and trainable benchmark artifacts plus the new isolated odd-tail run; the 12-step benchmark was not rerun",
+  "scope": "Trainable N-gram lookup backward with Ascend C binary search, DataCopyPad selected-row writeback, and F.embedding gather/autograd",
+  "implementation": {
+    "selected_row_writeback": "DataCopyPad writes one int64 selected row (8 bytes) per lookup",
+    "gather_and_backward": "F.embedding(selected, ngram.table) gathers rows after Ascend C binary search and provides the table-gradient backward",
+    "replaced_backward": "grad_table.index_add_",
+    "eliminated_cann_error": "507035 (InplaceScatterAdd)",
+    "wrapper": "haidass_ascend/kernels/ascendc.py",
+    "training_integration": "haidass_ascend/train/train_ddp.py",
+    "kernel": "csrc/ascendc/haidass_kernels.cpp"
+  },
+  "artifact": {
+    "path": "/mnt/data1/mzy/Haidass2.0-Ascend/haidass_ascend_c.cpython-312-aarch64-linux-gnu.so",
+    "bytes": 1135952,
+    "sha256": "67f59f678fd86cf4c9fbf4f2af9607eacd5860c7251659871e0f0ea6982942aa"
+  },
+  "acceptance": {
+    "trainable_parity_passed": true,
+    "finite_ascendc_gradient_tensors": 344,
+    "finite_eager_gradient_tensors": 344,
+    "gradient_tensors": 344,
+    "finite_gradient_accounting": "344/344",
+    "passed_per_module_checks": 344,
+    "optimizer_benchmark_passed": true,
+    "finite_measured_steps": 10,
+    "measured_steps": 10,
+    "nonzero_ngram_update_steps": 10,
+    "odd_tail_passed": true,
+    "odd_tail_out_of_bounds_rows": 0,
+    "odd_tail_max_abs_diff": 0.0,
+    "benchmark_cann_507035_errors": 0,
+    "benchmark_inplace_scatter_add_errors": 0,
+    "odd_tail_cann_507035_errors": 0
+  },
+  "parity": {
+    "status": "passed",
+    "verified": true,
+    "passed": true,
+    "checkpoint": "/job/base/model.safetensors",
+    "checkpoint_sha256": "6f34b3060d832f7054233dc2e264b861fc7ef0cb8f81218ffed34fd7191dcdcc",
+    "data_root": "/track_a/data/en_sft6_pure_distill",
+    "data_manifest_sha256": "82cc59ad507e4c301fd97d593f9f76415a0fe5415949911a8390115d0384095f",
+    "batch": 8,
+    "tokens": 2048,
+    "documents_per_sequence": [6, 4, 5, 5, 5, 5, 6, 4],
+    "target_tokens": 11173,
+    "dtype": "Native BF16 Ascend C I/O with FP32 UB compute",
+    "eager_loss": 2.2718117237091064,
+    "ascendc_loss": 2.272002935409546,
+    "loss_abs_diff": 0.00019121170043945312,
+    "loss_tolerance": 0.001,
+    "global_grad_cosine": 0.9999672770500183,
+    "global_grad_tolerance": 0.9998,
+    "global_grad_max_abs_diff": 0.0035416483879089355,
+    "finite_grads": true,
+    "gradient_tensors": 344,
+    "finite_ascendc_gradient_tensors": 344,
+    "finite_eager_gradient_tensors": 344,
+    "passed_per_module_checks": 344,
+    "layers": 31,
+    "table_frozen": false,
+    "ngram_lr_scale": 0.1,
+    "ngram_table_grad_cosine": 0.9999874234199524,
+    "ngram_table_grad_tolerance": 0.9999,
+    "ngram_table_grad_max_abs_diff": 0.0011511743068695068,
+    "ngram_table_grad_finite": true,
+    "ngram_table_passed": true,
+    "seconds": 3.71515697799623
+  },
+  "benchmark": {
+    "dies": 1,
+    "micro": 8,
+    "sequence_length": 2048,
+    "optimizer_steps": 12,
+    "warmup_steps": 2,
+    "measured_steps": 10,
+    "seconds": 3.714813531958498,
+    "start_unix": 1797385211.2693014,
+    "end_unix": 1797385214.984122,
+    "tokens": 160089,
+    "assistant_tokens": 111058,
+    "tokens_per_second": 43094.760644849644,
+    "assistant_tokens_per_second": 29895.982407883814,
+    "ms_per_step": 371.4813531958498,
+    "peak_gib": 16.399160385131836,
+    "peak_hbm_gib": 16.399160385131836,
+    "last_loss": 2.140456199645996,
+    "last_grad_norm": 1.974854826927185,
+    "use_ascendc": true,
+    "ascendc_dtype": "Native BF16 I/O, FP32 UB compute",
+    "checkpoint": "/job/base",
+    "data_root": "/track_a/data/en_sft6_pure_distill",
+    "table_frozen": false,
+    "ngram_lr_scale": 0.1,
+    "learning_rate": 0.00002,
+    "ngram_table_learning_rate": 0.000002,
+    "trainable_tensors": 344,
+    "finite_step_records": true,
+    "finite_measured_steps": 10,
+    "ngram_max_change": 0.0000020042061805725098,
+    "ngram_min_change": 0.0000018589198589324951,
+    "ngram_nonzero_steps": 10,
+    "cann_507035_errors": 0,
+    "inplace_scatter_add_errors": 0,
+    "benchmark_rerun": false,
+    "measured_step_records": [
+      {
+        "step": 3,
+        "loss": 2.1534292697906494,
+        "grad_norm": 2.8538107872009277,
+        "ngram_max_change": 0.0000020042061805725098,
+        "finite": true
+      },
+      {
+        "step": 4,
+        "loss": 2.0456130504608154,
+        "grad_norm": 2.4538519382476807,
+        "ngram_max_change": 0.000001998618245124817,
+        "finite": true
+      },
+      {
+        "step": 5,
+        "loss": 2.21616268157959,
+        "grad_norm": 2.2097232341766357,
+        "ngram_max_change": 0.0000020007137209177017,
+        "finite": true
+      },
+      {
+        "step": 6,
+        "loss": 2.087716579437256,
+        "grad_norm": 2.150182008743286,
+        "ngram_max_change": 0.000001995125785470009,
+        "finite": true
+      },
+      {
+        "step": 7,
+        "loss": 2.210268974304199,
+        "grad_norm": 2.225255012512207,
+        "ngram_max_change": 0.000001944601535797119,
+        "finite": true
+      },
+      {
+        "step": 8,
+        "loss": 2.121464967727661,
+        "grad_norm": 2.0354278087615967,
+        "ngram_max_change": 0.000001911073923110962,
+        "finite": true
+      },
+      {
+        "step": 9,
+        "loss": 2.200169086456299,
+        "grad_norm": 2.0380547046661377,
+        "ngram_max_change": 0.0000018775463104248047,
+        "finite": true
+      },
+      {
+        "step": 10,
+        "loss": 1.9639475345611572,
+        "grad_norm": 1.984391689300537,
+        "ngram_max_change": 0.0000018589198589324951,
+        "finite": true
+      },
+      {
+        "step": 11,
+        "loss": 2.119751214981079,
+        "grad_norm": 2.1896557807922363,
+        "ngram_max_change": 0.0000018924474716186523,
+        "finite": true
+      },
+      {
+        "step": 12,
+        "loss": 2.140456199645996,
+        "grad_norm": 1.974854826927185,
+        "ngram_max_change": 0.0000019185245037078857,
+        "finite": true
+      }
+    ]
+  },
+  "odd_tail": {
+    "status": "passed",
+    "verified": true,
+    "passed": true,
+    "execution": "synchronous",
+    "row_counts": [1, 3, 17, 257],
+    "data_copy_pad_write_bytes": 8,
+    "total_out_of_bounds_rows": 0,
+    "max_abs_diff": 0.0,
+    "cases": [
+      {
+        "rows": 1,
+        "out_of_bounds_rows": 0,
+        "selected_mismatch_count": 0,
+        "selected_max_abs_diff": 0,
+        "inference_max_abs_diff": 0.0,
+        "native_output_max_abs_diff": 0.0,
+        "train_gather_max_abs_diff": 0.0,
+        "finite_outputs": true,
+        "passed": true
+      },
+      {
+        "rows": 3,
+        "out_of_bounds_rows": 0,
+        "selected_mismatch_count": 0,
+        "selected_max_abs_diff": 0,
+        "inference_max_abs_diff": 0.0,
+        "native_output_max_abs_diff": 0.0,
+        "train_gather_max_abs_diff": 0.0,
+        "finite_outputs": true,
+        "passed": true
+      },
+      {
+        "rows": 17,
+        "out_of_bounds_rows": 0,
+        "selected_mismatch_count": 0,
+        "selected_max_abs_diff": 0,
+        "inference_max_abs_diff": 0.0,
+        "native_output_max_abs_diff": 0.0,
+        "train_gather_max_abs_diff": 0.0,
+        "finite_outputs": true,
+        "passed": true
+      },
+      {
+        "rows": 257,
+        "out_of_bounds_rows": 0,
+        "selected_mismatch_count": 0,
+        "selected_max_abs_diff": 0,
+        "inference_max_abs_diff": 0.0,
+        "native_output_max_abs_diff": 0.0,
+        "train_gather_max_abs_diff": 0.0,
+        "finite_outputs": true,
+        "passed": true
+      }
+    ]
+  },
+  "source_artifacts": [
+    {
+      "path": "/tmp/haidass-pr10-20261216/parity_trainable.json",
+      "bytes": 74335,
+      "sha256": "0517df686d7185b248a5ee26c230147e336e75412a3bf02d44792478e186f162"
+    },
+    {
+      "path": "/tmp/haidass-pr10-20261216/parity_trainable.log",
+      "bytes": 9453,
+      "sha256": "9ca68f55976c71c26e3086ab0f44e6f4a207cc5d8cf2e6f6625f7f7f5caa4397"
+    },
+    {
+      "path": "/tmp/haidass-pr10-20261216/bench_trainable.json",
+      "bytes": 2695,
+      "sha256": "510fe72610d8c22848698b33bbfc9f9061232b21a284fb8637a9ce298433716f"
+    },
+    {
+      "path": "/tmp/haidass-pr10-20261216/bench_trainable.log",
+      "bytes": 11977,
+      "sha256": "4e45e29355703c59426ae41ea28f1f2190f43ac6ea21ddfab005cc2f2cf6b561"
+    },
+    {
+      "path": "/tmp/haidass-pr10-20261216/odd_tail.json",
+      "bytes": 2713,
+      "sha256": "623ff429faa493aa7d8d9ac984062fe41d64dc088c9286f46aa2d76b9aea3d35"
+    },
+    {
+      "path": "/tmp/haidass-pr10-20261216/odd_tail.log",
+      "bytes": 10976,
+      "sha256": "fc11d6102bb956f0d15b235a50e18ceceac16a76b3cecf69cc18d83092b7b372"
+    },
+    {
+      "path": "/tmp/haidass-pr10-20261216/odd_tail_check.py",
+      "bytes": 5340,
+      "sha256": "67f8f43e0dd115d7a81a29b28715508f7330800e91e48f8471b782d142ac7add"
+    }
+  ]
+}

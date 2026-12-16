@@ -1933,6 +1933,7 @@ public:
         this->trigramCount = trigramCount;
         this->vocab = vocab;
         pipe.InitBuffer(outputBuffer, HEAD_DIM * sizeof(float));
+        pipe.InitBuffer(selectedBuffer, 4 * sizeof(int64_t));
     }
 
     __aicore__ inline int64_t Search(GlobalTensor<int64_t> &keys,
@@ -1966,6 +1967,7 @@ public:
             selectedRowsGm.SetGlobalBuffer((__gm__ int64_t*)selectedRows);
         }
         LocalTensor<float> output = outputBuffer.Get<float>();
+        LocalTensor<int64_t> selected = selectedBuffer.Get<int64_t>();
         for (uint32_t row = GetBlockIdx(); row < batch; row += GetBlockNum()) {
             const int64_t current = tokenGm.GetValue(row);
             const int64_t previous = tailGm.GetValue(row * 2 + 1);
@@ -1979,7 +1981,10 @@ public:
             const int64_t trigram = Search(trigramKeysGm, trigramRowsGm, trigramCount, trigramQuery);
             const int64_t tableRow = trigram != 0 ? trigram : bigram;
             if constexpr (SaveRows) {
-                selectedRowsGm.SetValue(row, tableRow);
+                selected.SetValue(0, tableRow);
+                PipeBarrier<PIPE_ALL>();
+                DataCopyPad(selectedRowsGm[row], selected,
+                            DataCopyExtParams(1, sizeof(int64_t), 0, 0, 0));
             }
             DataCopy(output, tableGm[tableRow * HEAD_DIM], HEAD_DIM);
             PipeBarrier<PIPE_ALL>();
@@ -1991,6 +1996,7 @@ public:
 private:
     TPipe pipe;
     TBuf<TPosition::VECCALC> outputBuffer;
+    TBuf<TPosition::VECCALC> selectedBuffer;
     GlobalTensor<int64_t> tailGm, tokenGm, bigramKeysGm, bigramRowsGm;
     GlobalTensor<int64_t> trigramKeysGm, trigramRowsGm;
     GlobalTensor<uint8_t> boundsGm, boundaryGm;

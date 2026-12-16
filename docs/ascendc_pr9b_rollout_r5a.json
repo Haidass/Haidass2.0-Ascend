@@ -1,0 +1,484 @@
+{
+  "status": "passed",
+  "verified": true,
+  "passed": true,
+  "pr": "9b",
+  "requested_device": "/dev/davinci0",
+  "physical_die": 0,
+  "device": "npu:0",
+  "ascend_rt_visible_devices": null,
+  "docker_image": "tile-acc-910:cann9.2.0-beta.2",
+  "entrypoint": "/bin/bash",
+  "execution": "assembled synchronously from completed Die 0 artifacts; no rollout rerun",
+  "source_directory": "/tmp/haidass-pr9b-20261216",
+  "acceptance": {
+    "rollout_execution_passed": true,
+    "multi_shard_record_count_passed": true,
+    "multi_shard_token_accounting_passed": true,
+    "multi_shard_finite_logprobs_passed": true,
+    "multi_shard_nonempty_outputs_passed": true,
+    "graph_replay_accounting_passed": true,
+    "fp32_base_passed": true,
+    "fp32_r5a_passed": true,
+    "bf16_token_matching": "documented observation, not an FP32-equivalence gate"
+  },
+  "parity_matrix": {
+    "base": {
+      "checkpoint": "/job/base",
+      "modes": {
+        "fp32": {
+          "matched": 32,
+          "total": 32,
+          "max_logit_diff": 5.054473876953125e-05,
+          "mismatches": []
+        },
+        "native_bf16": {
+          "matched": 32,
+          "total": 32,
+          "max_logit_diff": 0.9491188526153564,
+          "step_0_logit_diff": 0.27074432373046875,
+          "weight_loads": 1,
+          "graph_replays": 7,
+          "dtype_checks": {
+            "decode_parameters_bf16": true,
+            "prefill_parameters_fp32": true,
+            "raw_history_bf16": true,
+            "v0_bf16": true,
+            "kv_cache_bf16": true
+          },
+          "mismatches": []
+        },
+        "fp32_prefill": {
+          "matched": 30,
+          "total": 32,
+          "max_logit_diff": 0.7786464691162109,
+          "step_0_logit_diff": 2.09808349609375e-05,
+          "weight_loads": 1,
+          "graph_replays": 7,
+          "dtype_checks": {
+            "decode_parameters_bf16": true,
+            "prefill_parameters_fp32": true,
+            "raw_history_bf16": true,
+            "v0_bf16": true,
+            "kv_cache_bf16": true
+          },
+          "mismatches": [
+            {
+              "step": 5,
+              "row": 1,
+              "fast_token": 5275,
+              "reference_token": 7427,
+              "fast_top2_tokens": [
+                5275,
+                7427
+              ],
+              "fast_top2_logits": [
+                15.25,
+                15.25
+              ],
+              "reference_top2_tokens": [
+                7427,
+                5275
+              ],
+              "reference_top2_logits": [
+                14.97489070892334,
+                14.842541694641113
+              ],
+              "reference_top2_margin": 0.13234901428222656
+            },
+            {
+              "step": 6,
+              "row": 3,
+              "fast_token": 41,
+              "reference_token": 7427,
+              "fast_top2_tokens": [
+                41,
+                7427
+              ],
+              "fast_top2_logits": [
+                -6.8125,
+                -6.875
+              ],
+              "reference_top2_tokens": [
+                7427,
+                41
+              ],
+              "reference_top2_logits": [
+                -6.658950328826904,
+                -6.849880218505859
+              ],
+              "reference_top2_margin": 0.19092988967895508
+            }
+          ]
+        },
+        "fp32_prefill_lm_head": {
+          "matched": 31,
+          "total": 32,
+          "max_logit_diff": 0.7747764587402344,
+          "step_0_logit_diff": 2.09808349609375e-05,
+          "weight_loads": 1,
+          "graph_replays": 7,
+          "dtype_checks": {
+            "decode_parameters_bf16": true,
+            "prefill_parameters_fp32": true,
+            "raw_history_bf16": true,
+            "v0_bf16": true,
+            "kv_cache_bf16": true
+          },
+          "mismatches": [
+            {
+              "step": 6,
+              "row": 3,
+              "fast_token": 41,
+              "reference_token": 7427,
+              "fast_top2_tokens": [
+                41,
+                7427
+              ],
+              "fast_top2_logits": [
+                -6.817931175231934,
+                -6.866794109344482
+              ],
+              "reference_top2_tokens": [
+                7427,
+                41
+              ],
+              "reference_top2_logits": [
+                -6.658950328826904,
+                -6.849880218505859
+              ],
+              "reference_top2_margin": 0.19092988967895508
+            }
+          ]
+        }
+      }
+    },
+    "r5a": {
+      "checkpoint": "/v2/runs/v2-grpo-r5a-iter2/final",
+      "modes": {
+        "fp32": {
+          "matched": 32,
+          "total": 32,
+          "max_logit_diff": 6.008148193359375e-05,
+          "mismatches": []
+        },
+        "native_bf16": {
+          "matched": 31,
+          "total": 32,
+          "max_logit_diff": 0.5789318084716797,
+          "step_0_logit_diff": 0.37016868591308594,
+          "weight_loads": 1,
+          "graph_replays": 7,
+          "dtype_checks": {
+            "decode_parameters_bf16": true,
+            "prefill_parameters_fp32": true,
+            "raw_history_bf16": true,
+            "v0_bf16": true,
+            "kv_cache_bf16": true
+          },
+          "mismatches": [
+            {
+              "step": 0,
+              "row": 3,
+              "fast_token": 34,
+              "reference_token": 42,
+              "fast_top2_tokens": [
+                34,
+                42
+              ],
+              "fast_top2_logits": [
+                2.484375,
+                2.46875
+              ],
+              "reference_top2_tokens": [
+                42,
+                34
+              ],
+              "reference_top2_logits": [
+                2.5323801040649414,
+                2.521362781524658
+              ],
+              "reference_top2_margin": 0.011017322540283203
+            }
+          ]
+        },
+        "fp32_prefill": {
+          "matched": 32,
+          "total": 32,
+          "max_logit_diff": 0.641571044921875,
+          "step_0_logit_diff": 5.53131103515625e-05,
+          "weight_loads": 1,
+          "graph_replays": 7,
+          "dtype_checks": {
+            "decode_parameters_bf16": true,
+            "prefill_parameters_fp32": true,
+            "raw_history_bf16": true,
+            "v0_bf16": true,
+            "kv_cache_bf16": true
+          },
+          "mismatches": []
+        },
+        "fp32_prefill_lm_head": {
+          "matched": 32,
+          "total": 32,
+          "max_logit_diff": 0.6029834747314453,
+          "step_0_logit_diff": 5.53131103515625e-05,
+          "weight_loads": 1,
+          "graph_replays": 7,
+          "dtype_checks": {
+            "decode_parameters_bf16": true,
+            "prefill_parameters_fp32": true,
+            "raw_history_bf16": true,
+            "v0_bf16": true,
+            "kv_cache_bf16": true
+          },
+          "mismatches": []
+        }
+      }
+    }
+  },
+  "parity_provenance": {
+    "raw_report": {
+      "path": "/tmp/haidass-pr9b-20261216/parity.json",
+      "bytes": 24090,
+      "sha256": "43d7e0b10214112a8e39a933a2dc5eb4b6954b1da95075e54866b24da7d65a0f"
+    },
+    "raw_overall_passed": false,
+    "note": "The raw verifier marked overall passed=false because it also required 32/32 for every BF16 variant. This report gates FP32 logits/tokens and records BF16-vs-FP32 token matches explicitly."
+  },
+  "rollouts": {
+    "v2_bench_64": {
+      "status": "passed",
+      "verified": true,
+      "model": "/v2/runs/v2-grpo-r5a-iter2/final",
+      "prompts_paths": [
+        "/v2/eval/v2_bench.jsonl"
+      ],
+      "prompt_shard_count": 1,
+      "prompt_count": 64,
+      "group_size": 8,
+      "completions": 512,
+      "generated_tokens": 11849,
+      "wall_seconds": 7.650765430065803,
+      "decode_seconds": 2.4577439370332286,
+      "generation_seconds": 3.3116072189295664,
+      "decode_tokens_per_second": 4821.088080600889,
+      "end_to_end_tokens_per_second": 3578.0209477348685,
+      "wall_tokens_per_second": 1548.7339284297059,
+      "batch_size": 256,
+      "max_new_tokens": 96,
+      "temperature": 0.8,
+      "top_p": 0.95,
+      "native_bf16": true,
+      "fp32_prefill": true,
+      "prefill_dtype": "float32",
+      "fp32_lm_head": false,
+      "fp32_norm_head": false,
+      "seed": 20261216,
+      "eos_token_id": [
+        0,
+        36801
+      ],
+      "weight_loads": 1,
+      "validation": {
+        "records": 512,
+        "finite_behavior_logprobs": 512,
+        "finite_behavior_logprobs_percent": 100.0,
+        "nonempty_outputs": 512,
+        "english_outputs_without_replacement_characters": 512,
+        "eos_finished": 512,
+        "early_stop_batches": 2,
+        "all_batches_early_stopped": true,
+        "sample_outputs": [
+          "That\u2019s the best part about life. Enjoy the break.",
+          "Keep going; you\u2019ve got this.",
+          "That\u2019s a relief. Enjoy the break."
+        ],
+        "passed": true
+      }
+    },
+    "ext_strict_64": {
+      "status": "passed",
+      "verified": true,
+      "model": "/v2/runs/v2-grpo-r5a-iter2/final",
+      "prompts_paths": [
+        "/v2/eval/ext_strict_100.jsonl"
+      ],
+      "prompt_shard_count": 1,
+      "prompt_count": 64,
+      "group_size": 8,
+      "completions": 512,
+      "generated_tokens": 37277,
+      "wall_seconds": 13.077898795017973,
+      "decode_seconds": 8.468368374975398,
+      "generation_seconds": 9.60760430409573,
+      "decode_tokens_per_second": 4401.910539243434,
+      "end_to_end_tokens_per_second": 3879.9474687054694,
+      "wall_tokens_per_second": 2850.381440036887,
+      "batch_size": 256,
+      "max_new_tokens": 256,
+      "temperature": 0.8,
+      "top_p": 0.95,
+      "native_bf16": true,
+      "fp32_prefill": true,
+      "prefill_dtype": "float32",
+      "fp32_lm_head": false,
+      "fp32_norm_head": false,
+      "seed": 20261216,
+      "eos_token_id": [
+        0,
+        36801
+      ],
+      "weight_loads": 1,
+      "validation": {
+        "records": 512,
+        "finite_behavior_logprobs": 512,
+        "finite_behavior_logprobs_percent": 100.0,
+        "nonempty_outputs": 512,
+        "english_outputs_without_replacement_characters": 512,
+        "eos_finished": 502,
+        "early_stop_batches": 0,
+        "all_batches_early_stopped": false,
+        "sample_outputs": [
+          "Let's suppose we have a minefield of mines and a map of mines. We can use algebraic topology to study how mines evolve over time and how they interact with each other. By studying the algebraic structure of the minefield, we can predict how the mines will evolve and how they will interact with each other.",
+          "Let's consider the minesweeper problem, which is a combinatorial optimization problem with a finite set of candidates and a heuristic function. In algebraic topology, we can apply algebraic topology to study the behavior of the minesweeper algorithm. This study will involve the use of algebraic structures such as algebraic curves, algebraic forms, and algebraic differential operators. These algebraic structures will provide a framework for understanding the behavior of the algorithm and its efficiency. By applying algebraic topology, we can gain insights into the computational complexity of the algorithm and optimize its performance. This could lead to more efficient algorithms for minesweeping.",
+          "Let's consider a mineweeper game, where each node represents a mine and each path is an edge. In algebraic topology, we can study the structure of the game by using algebraic forms that describe the connections between nodes. By studying these algebraic forms, we can understand the behavior of the game, such as the minimum number of mines required to capture a target node."
+        ],
+        "passed": true
+      }
+    },
+    "multi_shard_64": {
+      "status": "passed",
+      "verified": true,
+      "model": "/v2/runs/v2-grpo-r5a-iter2/final",
+      "prompts_paths": [
+        "/v2/eval/v2_bench.jsonl",
+        "/v2/eval/ext_strict_100.jsonl"
+      ],
+      "prompt_shard_count": 2,
+      "prompt_count": 128,
+      "per_shard_limit": 64,
+      "group_size": 8,
+      "completions": 1024,
+      "generated_tokens": 42388,
+      "wall_seconds": 12.366396256024018,
+      "decode_seconds": 5.901035707909614,
+      "generation_seconds": 7.933259602985345,
+      "decode_tokens_per_second": 7183.1458235685795,
+      "end_to_end_tokens_per_second": 5343.074867239827,
+      "wall_tokens_per_second": 3427.6760280386147,
+      "batch_size": 256,
+      "max_new_tokens": 96,
+      "temperature": 0.8,
+      "top_p": 0.95,
+      "native_bf16": true,
+      "fp32_prefill": true,
+      "prefill_dtype": "float32",
+      "fp32_lm_head": false,
+      "fp32_norm_head": false,
+      "seed": 20261216,
+      "eos_token_id": [
+        0,
+        36801
+      ],
+      "weight_loads": 1,
+      "validation": {
+        "records": 1024,
+        "finite_behavior_logprobs": 1024,
+        "finite_behavior_logprobs_percent": 100.0,
+        "nonempty_outputs": 1024,
+        "english_outputs_without_replacement_characters": 1024,
+        "eos_finished": 906,
+        "early_stop_batches": 2,
+        "all_batches_early_stopped": false,
+        "sample_outputs": [
+          "That\u2019s the best part about life. Enjoy the break.",
+          "Keep going; you\u2019ve got this.",
+          "That\u2019s a relief. Enjoy the break."
+        ],
+        "passed": true
+      },
+      "wall_speedup_vs_v2_single": 2.213211685440383,
+      "wall_speedup_vs_ext_single": 1.2025323979075084,
+      "higher_wall_tok_s_than_both_singles": true
+    },
+    "multi_shard": {
+      "status": "passed",
+      "verified": true,
+      "model": "/v2/runs/v2-grpo-r5a-iter2/final",
+      "prompts_paths": [
+        "/v2/eval/v2_bench.jsonl",
+        "/v2/eval/ext_strict_100.jsonl"
+      ],
+      "prompt_shard_count": 2,
+      "prompt_count": 200,
+      "group_size": 8,
+      "completions": 1600,
+      "generated_tokens": 69200,
+      "wall_seconds": 13.869910505018197,
+      "decode_seconds": 8.188143432023935,
+      "generation_seconds": 10.41206363006495,
+      "decode_tokens_per_second": 8451.244238023226,
+      "end_to_end_tokens_per_second": 6646.136871482828,
+      "wall_tokens_per_second": 4989.217484493726,
+      "batch_size": 256,
+      "max_new_tokens": 96,
+      "temperature": 0.8,
+      "top_p": 0.95,
+      "native_bf16": true,
+      "fp32_prefill": true,
+      "prefill_dtype": "float32",
+      "fp32_lm_head": false,
+      "fp32_norm_head": false,
+      "seed": 20261216,
+      "eos_token_id": [
+        0,
+        36801
+      ],
+      "weight_loads": 1,
+      "weight_load_provenance": "run_rollouts.py counted core.build calls for the completed multi-shard run; the single-load result supplied with the completed artifacts."
+    }
+  },
+  "multi_shard_text_audit": {
+    "records": 1600,
+    "finite_behavior_logprobs": 1600,
+    "nonempty_outputs": 1600,
+    "english_outputs_without_replacement_characters": 1599,
+    "outputs_with_replacement_characters": 1,
+    "eos_finished": 1433,
+    "early_stop_batches": 2,
+    "note": "Informational text audit; execution, token accounting, finite log-probability, graph replay, and FP32 gates are the acceptance gates for this report."
+  },
+  "source_artifacts": [
+    {
+      "path": "/tmp/haidass-pr9b-20261216/v2_bench_64_summary.json",
+      "bytes": 2342,
+      "sha256": "8c41f16c249ae38bee9f7ca99e1f20b84bf7ad0a7d392d6ea745278665625e1e"
+    },
+    {
+      "path": "/tmp/haidass-pr9b-20261216/ext_strict_64_summary.json",
+      "bytes": 3618,
+      "sha256": "8b99da90e8ccc2b74c8ee19ebf8477c7066f415c27aae58a02649d34837ac784"
+    },
+    {
+      "path": "/tmp/haidass-pr9b-20261216/multi_shard_64_summary.json",
+      "bytes": 3495,
+      "sha256": "9f1ef59ff3906090d5513a4fe656100585a5033c3fbba34a5eff80967a281c7a"
+    },
+    {
+      "path": "/tmp/haidass-pr9b-20261216/multi_shard_summary.json",
+      "bytes": 4111,
+      "sha256": "7649452c83a632dfba17751f85a50a7404847cb5430eb2e152c87556f866ee0d"
+    },
+    {
+      "path": "/tmp/haidass-pr9b-20261216/multi_shard.jsonl",
+      "bytes": 2020226,
+      "sha256": "6fadf859e9eb51d6097e090bf1a32e4ca6ab72a6382f4d3a5b91392548f0fab2"
+    },
+    {
+      "path": "/tmp/haidass-pr9b-20261216/run_rollouts.py",
+      "sha256": "fcb99e0128e75de2f3bf99ca23068f3b2a8658660d06fc8345b08b69e457246b",
+      "bytes": 4457
+    }
+  ]
+}

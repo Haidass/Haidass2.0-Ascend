@@ -80,12 +80,21 @@ def _benchmark_mode(args, bf16_linear, native_bf16=False):
         use_graph=True,
         bf16_linear=bf16_linear,
         native_bf16=native_bf16,
+        fp32_prefill=getattr(args, "fp32_prefill", False),
+        fp32_lm_head=getattr(args, "fp32_lm_head", False),
+        fp32_norm_head=getattr(args, "fp32_norm_head", False),
         **options,
     )
     result = {
         "linear_dtype": "bfloat16" if bf16_linear or native_bf16 else "float32",
         "bridge_dtype": "bfloat16" if native_bf16 else "float32",
         "native_bf16": native_bf16,
+        "fp32_prefill": engine.fp32_prefill,
+        "prefill_dtype": (
+            "float32" if not native_bf16 or engine.fp32_prefill else "bfloat16"
+        ),
+        "fp32_lm_head": engine.fp32_lm_head,
+        "fp32_norm_head": engine.fp32_norm_head,
         "attention": engine.attention,
         "greedy_benchmarks": [],
         "stochastic_rollout_benchmarks": [],
@@ -151,7 +160,9 @@ def _benchmark_mode(args, bf16_linear, native_bf16=False):
             "device_token_reuse": True,
             "step_pos_update_in_graph": True,
             "token_scatter_in_graph": graph_greedy["speed"]["in_graph_token_scatter"],
-            "argmax_input_dtype": "bfloat16" if native_bf16 else "float32",
+            "argmax_input_dtype": (
+                "float32" if engine.fp32_lm_head or not native_bf16 else "bfloat16"
+            ),
         }
         print("GRAPH_GREEDY", json.dumps(result["graph_greedy_parity"]), flush=True)
         if not result["graph_greedy_parity"]["passed"]:
@@ -219,7 +230,15 @@ def _profile_native(args):
 
     profiles = []
     for batch in args.profile_batches:
-        engine = Engine(args.checkpoint, device=args.device, use_graph=False, native_bf16=True)
+        engine = Engine(
+            args.checkpoint,
+            device=args.device,
+            use_graph=False,
+            native_bf16=True,
+            fp32_prefill=getattr(args, "fp32_prefill", False),
+            fp32_lm_head=getattr(args, "fp32_lm_head", False),
+            fp32_norm_head=getattr(args, "fp32_norm_head", False),
+        )
         try:
             histories = [PARITY_PROMPTS[i % len(PARITY_PROMPTS)] for i in range(batch)]
             prompts = pad([chat_ids(history) for history in histories])
@@ -266,6 +285,21 @@ def main():
         help="also verify and benchmark native BF16 weights, activations, and KV caches",
     )
     parser.add_argument(
+        "--fp32-prefill",
+        action="store_true",
+        help="run prefill in FP32 before native BF16 graph decode",
+    )
+    parser.add_argument(
+        "--fp32-lm-head",
+        action="store_true",
+        help="compute the tied LM-head projection in FP32",
+    )
+    parser.add_argument(
+        "--fp32-norm-head",
+        action="store_true",
+        help="compute the final residual, RMSNorm, and LM head in FP32",
+    )
+    parser.add_argument(
         "--attention",
         choices=["eager", "fused", "incre_flash", "sdpa"],
         default=None,
@@ -291,6 +325,9 @@ def main():
         "seed": args.seed,
         "temperature": 0.8,
         "top_p": 0.95,
+        "fp32_prefill": args.fp32_prefill,
+        "fp32_lm_head": args.fp32_lm_head or args.fp32_norm_head,
+        "fp32_norm_head": args.fp32_norm_head,
         "eos_token_id": list(EOS),
         "artifacts": [
             {

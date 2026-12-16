@@ -1,3 +1,4 @@
+import copy
 import gc
 import time
 from pathlib import Path
@@ -158,6 +159,9 @@ class Engine:
         graph_warmups=2,
         bf16_linear=False,
         native_bf16=False,
+        fp32_prefill=False,
+        fp32_lm_head=False,
+        fp32_norm_head=False,
     ):
         global torch_npu
         if torch_npu is None:
@@ -171,6 +175,10 @@ class Engine:
             checkpoint = checkpoint / "model.safetensors"
         self.device = device
         self.native_bf16 = native_bf16
+        self.fp32_prefill = fp32_prefill
+        self._fp32_prefill_active = False
+        self.fp32_lm_head = fp32_lm_head or fp32_norm_head
+        self.fp32_norm_head = fp32_norm_head
         if native_bf16 and bf16_linear:
             raise ValueError("native_bf16 and bf16_linear are separate modes")
         self.activation_dtype = torch.bfloat16 if native_bf16 else torch.float32
@@ -191,6 +199,18 @@ class Engine:
             [1.0, 0.0], dtype=self.activation_dtype, device=device
         )
         self.m = model.model.to(device)
+        self.fp32_lm_head_weight = (
+            self.m.embed_tokens.weight.float().clone().contiguous()
+            if self.fp32_lm_head else None
+        )
+        self.fp32_norm_weight = (
+            self.m.norm.weight.float().clone().contiguous()
+            if self.fp32_norm_head else None
+        )
+        self.prefill_m = (
+            copy.deepcopy(self.m)
+            if self.native_bf16 and self.fp32_prefill else None
+        )
         if self.native_bf16:
             self.m = self.m.to(dtype=torch.bfloat16)
         self.net = model
@@ -204,6 +224,13 @@ class Engine:
             )
             for block in self.m.layers
         ]
+        self.prefill_qkv_norm_weights = [
+            (
+                block.self_attn.q_norm.weight.repeat(8).contiguous(),
+                block.self_attn.k_norm.weight.repeat(8).contiguous(),
+            )
+            for block in self.prefill_m.layers
+        ] if self.prefill_m is not None else None
         self.tok = tok
         self.max_seq_len = max_seq_len
         self.use_graph = use_graph
@@ -268,7 +295,7 @@ class Engine:
         raise ValueError(f"sequence length {length} exceeds {self.max_seq_len}")
 
     def _activation(self, value):
-        return value if self.native_bf16 else value.float()
+        return value if self.native_bf16 and not self._fp32_prefill_active else value.float()
 
     def _rms(self, value, module):
         return torch_npu.npu_rms_norm(
@@ -284,13 +311,47 @@ class Engine:
         )
 
     def _linear(self, value, weight):
-        if self.native_bf16 or not self.bf16_linear:
+        if (self.native_bf16 and not self._fp32_prefill_active) or not self.bf16_linear:
             return F.linear(value, weight)
         with torch.autocast("npu", dtype=torch.bfloat16):
             return F.linear(value, weight)
 
+    def _final_logits(self, h, pending=None):
+        m = self.prefill_m if self._fp32_prefill_active else self.m
+        native = self.native_bf16 and not self._fp32_prefill_active
+        if native and not self.fp32_norm_head:
+            if pending is None:
+                z = self._rms(h, m.norm)
+            else:
+                _, z = haidass_residual_rms_norm_bf16_ascendc(
+                    h, pending, m.norm.weight, m.norm.eps
+                )
+        else:
+            if pending is not None:
+                h = h.float() + pending.float() if native else h + pending
+            if self.fp32_norm_head:
+                z = torch_npu.npu_rms_norm(
+                    h.float(), self.fp32_norm_weight, m.norm.eps
+                )[0]
+            else:
+                z = self._rms(h, m.norm)
+        if z.ndim == 3:
+            z = z[:, -1]
+        if self.fp32_lm_head:
+            return F.linear(z.float(), self.fp32_lm_head_weight)
+        if self._fp32_prefill_active:
+            return F.linear(z.float(), m.embed_tokens.weight)
+        return self._linear(z, m.embed_tokens.weight)
+
     @torch.inference_mode()
     def start(self, x):
+        self._fp32_prefill_active = self.native_bf16 and self.fp32_prefill
+        try:
+            return self._start(x)
+        finally:
+            self._fp32_prefill_active = False
+
+    def _start(self, x):
         if x.ndim != 2:
             raise ValueError("start expects [batch, sequence] token IDs")
         batch, width = x.shape
@@ -325,12 +386,22 @@ class Engine:
         bad = segment[:, :, None] != segment[:, None, :]
         bad |= torch.ones(width, width, dtype=torch.bool).triu(1)
         mask = bad[:, None].to(self.device)
-        cs_source = self.cs_cpu_native if self.native_bf16 else self.cs_cpu
+        cs_source = (
+            self.cs_cpu_native
+            if self.native_bf16 and not self._fp32_prefill_active else self.cs_cpu
+        )
         cs = cs_source[:, positions].unsqueeze(-2).to(self.device)
-        m1 = (positions >= 1).unsqueeze(-1).to(self.device, self.activation_dtype)
-        m2 = (positions >= 2).unsqueeze(-1).to(self.device, self.activation_dtype)
+        prefill_dtype = (
+            torch.float32 if self._fp32_prefill_active else self.activation_dtype
+        )
+        m1 = (positions >= 1).unsqueeze(-1).to(self.device, prefill_dtype)
+        m2 = (positions >= 2).unsqueeze(-1).to(self.device, prefill_dtype)
         x_device = cpu.to(self.device)
-        m = self.m
+        m = self.prefill_m if self._fp32_prefill_active else self.m
+        qkv_norm_weights = (
+            self.prefill_qkv_norm_weights
+            if self._fp32_prefill_active else self.qkv_norm_weights
+        )
         h = self._activation(m.embed_tokens(x_device))
         v0 = None
         for i, block in enumerate(m.layers):
@@ -343,15 +414,20 @@ class Engine:
             z = self._rms(h, block.input_layernorm)
             raw = self._activation(self._linear(z, attention.qkv_proj.weight))
             history = F.pad(raw, (0, 0, 2, 0))
-            if self.qkv_backend == "ascendc" and not self.native_bf16:
+            if self.qkv_backend == "ascendc" and (
+                not self.native_bf16 or self._fp32_prefill_active
+            ):
                 if v0 is None:
                     v0 = torch.empty(
                         (batch, width, 8, 64), dtype=torch.float32, device=self.device
                     )
                 combined = haidass_packed_qkv_post_fwd_ascendc(
-                    raw, attention.canon, self.qkv_norm_weights[i][0],
-                    self.qkv_norm_weights[i][1], cs[0].squeeze(-2), cs[1].squeeze(-2),
-                    v0, attention.value_mix if i else self.layer0_value_mix,
+                    raw, attention.canon, qkv_norm_weights[i][0],
+                    qkv_norm_weights[i][1], cs[0].squeeze(-2), cs[1].squeeze(-2),
+                    v0, attention.value_mix if i else (
+                        self.layer0_value_mix.float()
+                        if self._fp32_prefill_active else self.layer0_value_mix
+                    ),
                     m1, m2, attention.q_norm.eps, i == 0,
                 )
                 q, k, v = combined.view(batch, width, 3, 8, 64).unbind(2)
@@ -404,9 +480,7 @@ class Engine:
         state.v0.copy_(v0[:, -1:])
         state.token.copy_(x_device[:, -1:])
         self.length = width
-        return self._linear(
-            self._rms(h[:, -1].contiguous(), m.norm), m.embed_tokens.weight
-        ).float()
+        return self._final_logits(h[:, -1].contiguous()).float()
 
     def _decode(self, bucket, greedy=False, record_token=False):
         self._profile_mark("start")
@@ -582,15 +656,10 @@ class Engine:
             else:
                 h = h + self._activation(down)
             self._profile_mark("mlp", i)
-        if self.native_bf16:
-            h, z = haidass_residual_rms_norm_bf16_ascendc(
-                h, pending, m.norm.weight, m.norm.eps
-            )
-            z = z[:, -1]
-        else:
-            z = self._rms(h[:, -1].contiguous(), m.norm)
         state.write_index.add_(1)
-        logits = self._linear(z, m.embed_tokens.weight)
+        logits = self._final_logits(
+            h if self.native_bf16 else h[:, -1].contiguous(), pending
+        )
         self._profile_mark("lm_head")
         if greedy:
             next_token = logits.argmax(-1)

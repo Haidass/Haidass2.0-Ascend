@@ -82,6 +82,8 @@ def verify_parity(engine, reference_engine=None):
     errors = []
     matches = []
     trace = []
+    fast_trace = []
+    mismatches = []
     started = time.perf_counter()
     try:
         for step in range(8):
@@ -93,9 +95,27 @@ def verify_parity(engine, reference_engine=None):
                 logits_to_keep=1,
             ).logits[:, 0]
             errors.append((fast - reference).abs().max().item())
+            fast_token = fast.argmax(-1).cpu()
             token = reference.argmax(-1).cpu()
-            matches.append((fast.argmax(-1).cpu() == token).sum().item())
+            matches.append((fast_token == token).sum().item())
             trace.append(token.tolist())
+            fast_trace.append(fast_token.tolist())
+            for row in (fast_token != token).nonzero().flatten().tolist():
+                fast_top = fast[row].float().topk(2)
+                reference_top = reference[row].float().topk(2)
+                mismatches.append({
+                    "step": step,
+                    "row": row,
+                    "fast_token": fast_token[row].item(),
+                    "reference_token": token[row].item(),
+                    "fast_top2_tokens": fast_top.indices.cpu().tolist(),
+                    "fast_top2_logits": fast_top.values.cpu().tolist(),
+                    "reference_top2_tokens": reference_top.indices.cpu().tolist(),
+                    "reference_top2_logits": reference_top.values.cpu().tolist(),
+                    "reference_top2_margin": (
+                        reference_top.values[0] - reference_top.values[1]
+                    ).item(),
+                })
             x = torch.cat((x, token[:, None]), 1)
     finally:
         ngram.forward = official_forward
@@ -110,6 +130,8 @@ def verify_parity(engine, reference_engine=None):
         seconds=time.perf_counter() - started,
         errors=errors,
         tokens=trace,
+        fast_tokens=fast_trace,
+        mismatches=mismatches,
     )
     return result
 

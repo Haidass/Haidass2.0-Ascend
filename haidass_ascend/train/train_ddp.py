@@ -82,7 +82,7 @@ class Packed(torch.nn.Module):
         self.layer0_value_mix=torch.tensor([1.,0.],device=device)
         ng=model.model.ngram
         object.__setattr__(self,'rows',type(ng)(model.config))
-        # Keep CPU lookup buffers off the HCCL path. Freeze the exact English table.
+        # Keep CPU lookup buffers off the HCCL path. Freeze the exact English table by default.
         for k,v in ng.named_buffers():
             setattr(self.rows,k,v.detach().cpu().clone())
         model.model.ngram.table.requires_grad_(False)
@@ -238,7 +238,7 @@ def ascendc_parity(model,path,dev,args):
         x=torch.from_numpy(z['input_ids'][:args.micro].astype(np.int64))
         y=torch.from_numpy(z['labels'][:args.micro].astype(np.int64))
         b=torch.from_numpy(z['boundary'][:args.micro])
-    assert x.shape==(4,2048) and (b.sum(1)>1).all()
+    assert x.shape==(args.micro,2048) and (b.sum(1)>1).all()
     path.use_ascendc=False
     eager_batch=path.batch(x,y,b)
     path.use_ascendc=True
@@ -276,7 +276,11 @@ def ascendc_parity(model,path,dev,args):
     checkpoint=Path(args.checkpoint) if args.checkpoint else BASE/'model.safetensors'
     if checkpoint.is_dir():checkpoint=checkpoint/'model.safetensors'
     finite_grads=all(v['passed'] for v in modules.values())
-    passed=loss_diff<1e-3 and global_cosine>=.9998 and finite_grads
+    table_name='model.ngram.table'
+    table_trainable=table_name in modules
+    table_grad=modules.get(table_name)
+    table_passed=not table_trainable or table_grad['cosine']>=.9999
+    passed=loss_diff<1e-3 and global_cosine>=.9998 and finite_grads and table_passed
     report=dict(status='passed' if passed else 'failed',verified=passed,device=dev,
         checkpoint=str(checkpoint),checkpoint_sha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
         data_root=str(root),data_manifest_sha256=hashlib.sha256((root/'manifest.json').read_bytes()).hexdigest(),
@@ -286,10 +290,16 @@ def ascendc_parity(model,path,dev,args):
         global_grad_cosine=global_cosine,global_grad_tolerance=.9998,
         global_grad_max_abs_diff=max(v['max_abs_diff'] for v in modules.values()),
         finite_grads=finite_grads,gradient_tensors=len(modules),layers=len(model.model.layers),
+        table_frozen=not table_trainable,ngram_lr_scale=args.ngram_lr_scale,
+        ngram_table_grad_cosine=table_grad['cosine'] if table_trainable else None,
+        ngram_table_grad_tolerance=.9999 if table_trainable else None,
+        ngram_table_grad_finite=table_grad['ascendc_finite'] and table_grad['eager_finite'] if table_trainable else None,
+        ngram_table_passed=table_passed,
         per_module=modules,seconds=time.perf_counter()-started,passed=passed)
     print('TRAIN_PARITY',json.dumps({k:v for k,v in report.items() if k!='per_module'}),flush=True)
     dump(Path(args.report),report)
     assert passed,dict(loss_diff=loss_diff,global_cosine=global_cosine,
+        ngram_table_grad_cosine=table_grad['cosine'] if table_trainable else None,
         failed_modules=[k for k,v in modules.items() if not v['passed']])
 
 
@@ -321,7 +331,7 @@ def main():
     model=build(ckpt=checkpoint)
     path=Packed(model,dev,args.use_ascendc,args.ce_chunk)
     if args.ngram_lr_scale:
-        assert args.mode=='train' and os.environ['JOB']=='v2-sft0-lr8e5-ngunfreeze'
+        assert os.environ.get('JOB')=='v2-sft0-lr8e5-ngunfreeze'
         model.model.ngram.table.requires_grad_(True)
     if args.mode=='parity':
         return ascendc_parity(model,path,dev,args) if args.use_ascendc else parity(model,path,dev)
@@ -393,6 +403,7 @@ def train(args,rank,world,model,path,dev):
         torch.npu.synchronize();dist.barrier();torch.npu.synchronize()
         return time.perf_counter()
     start=sync_time();n_tokens=n_targets=0;window=start;window_tokens=0
+    step_records=[]
     for i,idx in enumerate(order):
         if i==warm:
             start=sync_time();wall=time.time();window=start;window_tokens=0
@@ -422,7 +433,13 @@ def train(args,rank,world,model,path,dev):
         value=val.item()/world;gn=norm.item()
         if not math.isfinite(value+gn):raise ArithmeticError((i,value,gn))
         if path.profile:path.profile.mark('adamw','interval','start')
+        table_before=table.detach().clone() if bench and table.requires_grad else None
         opt.step()
+        if table_before is not None:
+            ngram_change=(table.detach()-table_before).abs().max().item()
+            step_records.append(dict(step=i+1,loss=value,grad_norm=gn,
+                ngram_max_change=ngram_change,finite=math.isfinite(value+gn+ngram_change)))
+            if not step_records[-1]['finite']:raise ArithmeticError(step_records[-1])
         if path.profile:
             path.profile.mark('adamw','interval','end');path.profile.mark('step','interval','end')
             report=path.profile.finish(value,gn,args.micro,seen,weight)
@@ -442,14 +459,25 @@ def train(args,rank,world,model,path,dev):
             if rank==0:checkpoint(model,run,i+1,cfg)
             dist.barrier()
     elapsed=sync_time()-start
+    measured_records=step_records[warm:]
+    ngram_changes=[row['ngram_max_change'] for row in measured_records]
     summary=dict(dies=world,steps=i+1-warm,warmup_steps=warm,seconds=elapsed,start_unix=wall,end_unix=time.time(),
         tokens=n_tokens,assistant_tokens=n_targets,tokens_per_second=n_tokens/elapsed,assistant_tokens_per_second=n_targets/elapsed,
         ms_per_step=1000*elapsed/(i+1-warm),peak_gib=torch.npu.max_memory_allocated()/2**30,
         peak_hbm_gib=torch.npu.max_memory_allocated()/2**30,
         micro=args.micro,sequence_length=2048,last_loss=value,last_grad_norm=gn,
         use_ascendc=args.use_ascendc,ascendc_dtype='Native BF16 I/O, FP32 UB compute' if args.use_ascendc else None,
-        checkpoint=args.checkpoint or str(BASE/'model.safetensors'),data_root=args.data_root)
+        checkpoint=args.checkpoint or str(BASE/'model.safetensors'),data_root=args.data_root,
+        table_frozen=not table.requires_grad,ngram_lr_scale=args.ngram_lr_scale,
+        optimizer_steps=i+1,trainable_tensors=len(params),
+        finite_step_records=all(row['finite'] for row in measured_records),
+        ngram_max_change=max(ngram_changes) if ngram_changes else None,
+        ngram_min_change=min(ngram_changes) if ngram_changes else None,
+        ngram_nonzero_steps=sum(change>0 for change in ngram_changes),
+        measured_step_records=measured_records)
     if bench:assert summary['steps']>=10,summary
+    if bench and table.requires_grad:
+        assert summary['finite_step_records'] and summary['ngram_nonzero_steps']==summary['steps'],summary
     if rank==0:
         dump(Path(args.bench_report) if bench and args.bench_report else run/'result.json',summary)
         log(summary)

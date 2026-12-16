@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 
 import torch
+import torch.nn.functional as F
 
 
 _EXTENSION = None
@@ -180,35 +181,14 @@ def haidass_ngram_lookup_ascendc(
     )
 
 
-class HaidassNgramLookupFn(torch.autograd.Function):
-    @staticmethod
-    def forward(ctx, tail, bounds, token, boundary, bigram_keys, bigram_rows,
-                trigram_keys, trigram_rows, table, vocab):
-        output, selected = _extension().haidass_ngram_lookup_train_ascendc(
-            _dense(tail).view(-1, 2), _dense(bounds).view(-1, 2),
-            _dense(token).view(-1), _dense(boundary).view(-1),
-            bigram_keys, bigram_rows, trigram_keys, trigram_rows, table,
-            int(vocab),
-        )
-        ctx.save_for_backward(selected)
-        ctx.table_shape = table.shape
-        return output
-
-    @staticmethod
-    def backward(ctx, grad_output):
-        selected, = ctx.saved_tensors
-        grad_table = None
-        if ctx.needs_input_grad[8]:
-            grad_table = grad_output.new_zeros(ctx.table_shape)
-            grad_table.index_add_(0, selected, _dense(grad_output))
-        return None, None, None, None, None, None, None, None, grad_table, None
-
-
 def haidass_ngram_lookup_train_ascendc(ngram, tail, bounds, token, boundary):
-    return HaidassNgramLookupFn.apply(
-        tail, bounds, token, boundary, ngram.bigram_keys, ngram.bigram_rows,
-        ngram.trigram_keys, ngram.trigram_rows, ngram.table, int(ngram.V),
+    _, selected = _extension().haidass_ngram_lookup_train_ascendc(
+        _dense(tail).view(-1, 2), _dense(bounds).view(-1, 2),
+        _dense(token).view(-1), _dense(boundary).view(-1),
+        ngram.bigram_keys, ngram.bigram_rows, ngram.trigram_keys,
+        ngram.trigram_rows, ngram.table, int(ngram.V),
     )
+    return F.embedding(selected, ngram.table)
 
 
 __all__ = [

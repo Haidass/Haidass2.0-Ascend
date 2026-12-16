@@ -26,30 +26,39 @@ def _messages(value, line_number):
     return turns
 
 
-def load_prompts(path, limit=None):
+def load_prompts(paths, limit=None, per_shard_limit=None):
+    if isinstance(paths, (str, Path)):
+        paths = [paths]
     rows = []
-    with Path(path).open(encoding="utf-8") as handle:
-        for line_number, line in enumerate(handle, 1):
-            if not line.strip():
-                continue
-            value = json.loads(line)
-            if not isinstance(value, dict) or "id" not in value:
-                raise ValueError(f"line {line_number}: expected an object with id")
-            if "prompt_ids" in value:
-                prompt_ids = value["prompt_ids"]
-                if (
-                    not isinstance(prompt_ids, list)
-                    or not prompt_ids
-                    or any(not isinstance(token, int) or token < 0 for token in prompt_ids)
-                ):
-                    raise ValueError(f"line {line_number}: prompt_ids must be positive-length ints")
-            else:
-                messages = value.get("messages", value.get("prompts"))
-                turns = _messages(messages, line_number)
-                prompt_ids = chat_ids(turns)
-            rows.append({"id": value["id"], "prompt_ids": prompt_ids})
-            if limit is not None and len(rows) == limit:
-                break
+    for path in paths:
+        shard_rows = 0
+        with Path(path).open(encoding="utf-8") as handle:
+            for line_number, line in enumerate(handle, 1):
+                if not line.strip():
+                    continue
+                value = json.loads(line)
+                if not isinstance(value, dict) or "id" not in value:
+                    raise ValueError(f"line {line_number}: expected an object with id")
+                if "prompt_ids" in value:
+                    prompt_ids = value["prompt_ids"]
+                    if (
+                        not isinstance(prompt_ids, list)
+                        or not prompt_ids
+                        or any(not isinstance(token, int) or token < 0 for token in prompt_ids)
+                    ):
+                        raise ValueError(f"line {line_number}: prompt_ids must be positive-length ints")
+                else:
+                    messages = value.get("messages", value.get("prompts"))
+                    turns = _messages(messages, line_number)
+                    prompt_ids = chat_ids(turns)
+                rows.append({"id": value["id"], "prompt_ids": prompt_ids})
+                shard_rows += 1
+                if per_shard_limit is not None and shard_rows == per_shard_limit:
+                    break
+                if limit is not None and len(rows) == limit:
+                    break
+        if limit is not None and len(rows) == limit:
+            break
     if not rows:
         raise ValueError("prompt file contains no prompts")
     return rows
@@ -68,7 +77,11 @@ def run(args):
         raise ValueError("group size, batch size, and max new tokens must be positive")
     if args.temperature <= 0 or not 0 < args.top_p <= 1:
         raise ValueError("temperature must be positive and top_p must be in (0, 1]")
-    prompts = load_prompts(args.prompts, args.limit)
+    prompt_paths = (
+        [str(args.prompts)] if isinstance(args.prompts, (str, Path))
+        else [str(path) for path in args.prompts]
+    )
+    prompts = load_prompts(prompt_paths, args.limit, args.per_shard_limit)
     jobs = [
         (row, sample_idx)
         for row in prompts
@@ -88,6 +101,9 @@ def run(args):
         max_seq_len=args.max_seq_len,
         use_graph=True,
         native_bf16=args.native_bf16,
+        fp32_prefill=args.fp32_prefill,
+        fp32_lm_head=args.fp32_lm_head,
+        fp32_norm_head=args.fp32_norm_head,
     )
     generated_tokens = 0
     decode_seconds = 0.0
@@ -133,6 +149,11 @@ def run(args):
                     "batch_size": len(batch),
                     "decode_steps": speed["decode_steps"],
                     "generated": speed["generated"],
+                    "decode_seconds": speed["seconds"],
+                    "generation_seconds": speed["total_seconds"],
+                    "prefill_seconds": speed["prefill_seconds"],
+                    "graph_captures": speed["graph_captures"],
+                    "graph_replays": speed["graph_replays"],
                     "decode_tokens_per_second": speed["tokens_per_second"],
                     "end_to_end_tokens_per_second": speed["end_to_end_tokens_per_second"],
                     "early_stopped": speed["early_stopped"],
@@ -150,9 +171,12 @@ def run(args):
         "status": "passed",
         "verified": True,
         "model": args.model,
-        "prompts_path": str(args.prompts),
+        "prompts_path": prompt_paths[0] if len(prompt_paths) == 1 else prompt_paths,
+        "prompts_paths": prompt_paths,
+        "prompt_shard_count": len(prompt_paths),
         "output": str(output_path),
         "prompt_count": len(prompts),
+        "per_shard_limit": args.per_shard_limit,
         "group_size": args.group_size,
         "completions": completions,
         "generated_tokens": generated_tokens,
@@ -167,6 +191,12 @@ def run(args):
         "temperature": args.temperature,
         "top_p": args.top_p,
         "native_bf16": args.native_bf16,
+        "fp32_prefill": engine.fp32_prefill,
+        "prefill_dtype": (
+            "float32" if not args.native_bf16 or engine.fp32_prefill else "bfloat16"
+        ),
+        "fp32_lm_head": engine.fp32_lm_head,
+        "fp32_norm_head": engine.fp32_norm_head,
         "seed": args.seed,
         "eos_token_id": list(args.eos_token_id),
         "batches": batch_summaries,
@@ -180,7 +210,7 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description="Batched native Ascend GRPO rollout")
     parser.add_argument("--model", required=True)
-    parser.add_argument("--prompts", required=True)
+    parser.add_argument("--prompts", required=True, nargs="+")
     parser.add_argument("--output", required=True)
     parser.add_argument("--group-size", type=int, default=8)
     parser.add_argument("--batch-size", type=int, default=256)
@@ -188,11 +218,19 @@ def main():
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--top-p", type=float, default=0.95)
     parser.add_argument("--native-bf16", action="store_true")
+    parser.add_argument(
+        "--fp32-prefill",
+        action="store_true",
+        help="run prefill in FP32 before native BF16 graph decode",
+    )
+    parser.add_argument("--fp32-lm-head", action="store_true")
+    parser.add_argument("--fp32-norm-head", action="store_true")
     parser.add_argument("--device", default="npu:0")
     parser.add_argument("--max-seq-len", type=int, default=2048)
     parser.add_argument("--eos-token-id", type=int, nargs="+", default=list(EOS))
     parser.add_argument("--seed", type=int, default=20261216)
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--per-shard-limit", type=int)
     parser.add_argument("--summary")
     run(parser.parse_args())
 

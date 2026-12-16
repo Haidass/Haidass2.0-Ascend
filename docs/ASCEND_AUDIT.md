@@ -334,3 +334,53 @@ The micro=8 profile below covers one optimizer step after two warmups. Category 
 | AdamW | 14.435580 |
 
 Full row-level isolated diagnostics, all 343 per-module parity entries, raw sweep summaries, comparisons, artifact/source hashes, and acceptance gates are in `docs/ascendc_pr9_train_fused.json` (`status: passed`, `verified: true`).
+
+
+## PR #9b: GRPO rollout and multi-shard verification
+
+PR #9b assembled the completed Die 0 rollout artifacts synchronously in `tile-acc-910:cann9.2.0-beta.2` with `--entrypoint /bin/bash`, `/dev/davinci0`, and `ASCEND_RT_VISIBLE_DEVICES` unset. The report is `docs/ascendc_pr9b_rollout_r5a.json` (`status: passed`, `verified: true`). FP32 acceptance passed for both checkpoints: `base` matched **32/32** greedy tokens with `max_logit_diff = 5.054473876953125e-05`, and R5a matched **32/32** with `max_logit_diff = 6.008148193359375e-05`. BF16 token matching and logit differences are recorded explicitly as informational observations in the report.
+
+All rollouts used native BF16 with FP32 prefill, seed `20261216`, `temperature=0.8`, `top_p=0.95`, and EOS IDs `0` and `36801`. Throughput columns use decode time, generation time including prefill, and total wall time respectively.
+
+| Run | Prompts | Completions | Generated tokens | Wall seconds | Decode tok/s | End-to-end tok/s | Wall tok/s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `v2_bench_64` | 64 | 512 | 11,849 | 7.650765430065803 | 4,821.088080600889 | 3,578.0209477348685 | 1,548.7339284297059 |
+| `ext_strict_64` | 64 | 512 | 37,277 | 13.077898795017973 | 4,401.910539243434 | 3,879.9474687054694 | 2,850.381440036887 |
+| `multi_shard_64` | 128 across 2 shards | 1,024 | 42,388 | 12.366396256024018 | 7,183.1458235685795 | 5,343.074867239827 | 3,427.6760280386147 |
+| `multi_shard` | 200 across 2 shards | 1,600 | 69,200 | 13.869910505018197 | 8,451.244238023226 | 6,646.136871482828 | 4,989.217484493726 |
+
+`v2_bench_64` had **512/512** finite behavior log-probabilities, **512/512** nonempty outputs, **512** EOS finishes, and **2** early-stop batches. `ext_strict_64` had **512/512** finite, **512/512** nonempty, **502** EOS finishes, and **0** early-stop batches. `multi_shard_64` had **1,024/1,024** finite, **1,024/1,024** nonempty, **906** EOS finishes, and **2** early-stop batches; its wall speedups were **2.213211685440383×** over the single v2 shard and **1.2025323979075084×** over the single extended-strict shard. The full multi-shard text audit had **1,600/1,600** finite, **1,600/1,600** nonempty, **1,599** English outputs without replacement characters, **1** output with replacement characters, **1,433** EOS finishes, and **2** early-stop batches. The multi-shard runs used one model weight load.
+
+## PR #10: trainable N-gram backward
+
+PR #10 replaces the trainable N-gram `grad_table.index_add_` path with Ascend C binary search followed by `F.embedding(selected, ngram.table)`. The training kernel writes each selected `int64` row with an 8-byte `DataCopyPad` operation, and the embedding gather supplies table-gradient autograd. This eliminated the CANN `507035` (`InplaceScatterAdd`) failure in the completed trainable benchmark. The shared object is **1,135,952 bytes** with SHA-256 `67f59f678fd86cf4c9fbf4f2af9607eacd5860c7251659871e0f0ea6982942aa`.
+
+The isolated odd-tail check ran synchronously on physical Die 0 through `/dev/davinci0` with `ASCEND_RT_VISIBLE_DEVICES` unset. Every case had zero out-of-bounds selected rows, zero selected-row mismatches, finite outputs, and exact **0.0** maximum absolute difference for the inference lookup, native training output, and trainable embedding gather.
+
+| Rows | Out-of-bounds selected rows | Selected mismatches | Inference max abs diff | Native output max abs diff | Train gather max abs diff |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0 | 0 | 0.0 | 0.0 | 0.0 |
+| 3 | 0 | 0 | 0.0 | 0.0 | 0.0 |
+| 17 | 0 | 0 | 0.0 | 0.0 | 0.0 |
+| 257 | 0 | 0 | 0.0 | 0.0 | 0.0 |
+
+Trainable real-data parity used B=8, T=2048, 11,173 target tokens, all 31 layers, and `ngram_lr_scale=0.1`. Eager loss was **2.2718117237091064**, Ascend C loss was **2.272002935409546**, and absolute loss difference was **0.00019121170043945312** (`< 0.001`). Global gradient cosine was **0.9999672770500183** (`>= 0.9998`), global maximum absolute gradient difference was **0.0035416483879089355**, and **344/344** gradient tensors were finite in both implementations. All **344/344** per-module checks passed. The N-gram table gradient cosine was **0.9999874234199524** (`>= 0.9999`) with maximum absolute difference **0.0011511743068695068**.
+
+The completed benchmark used 12 consecutive optimizer steps: 2 warmups followed by 10 measured steps. It used learning rate **0.00002**, N-gram table learning rate **0.000002**, and `ngram_lr_scale=0.1`. All **10/10** measured step records were finite and all **10/10** had nonzero N-gram table updates; the measured maximum table change ranged from **0.0000018589198589324951** to **0.0000020042061805725098**. The benchmark log contains **0** CANN `507035` errors and **0** `InplaceScatterAdd` errors.
+
+| Micro | Real tokens | Assistant tokens | tok/s | Assistant tok/s | ms/step | Peak HBM GiB | Last loss | Last gradient norm |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 8 | 160,089 | 111,058 | 43,094.760644849644 | 29,895.982407883814 | 371.4813531958498 | 16.399160385131836 | 2.140456199645996 | 1.974854826927185 |
+
+The measured interval was **3.714813531958498 seconds**. Full parity accounting, benchmark step records, odd-tail diagnostics, source hashes, and acceptance gates are in `docs/ascendc_pr10_ngram_bwd.json` (`status: passed`, `verified: true`). The report reuses the completed parity and benchmark artifacts; the 12-step benchmark was not rerun during final assembly.
+
+## Track A: live 6-die HCCL DDP train verification
+
+Track A's live six-die HCCL DDP comparison is recorded in `/mnt/data1/mzy/haidass2_en_chat_v2/docs/m10_ascendc_6die_train_bench.json`. It used physical dies **2, 3, 4, 5, 6, 7**, world size **6**, and **5 warmup steps plus 30 timed steps** for each backend. Both runs passed. HBM is rank-zero peak allocated memory.
+
+| Backend | Micro | Real tokens | Assistant tokens | Seconds | tok/s | tok/s/die | Assistant tok/s | ms/step | Peak HBM GiB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| PyTorch eager | 4 | 1,437,301 | 988,137 | 7.993972808937542 | 179,798.08467612587 | 29,966.34744602098 | 123,610.25282638292 | 266.46576029791805 | 17.800854206085205 |
+| Ascend C native BF16 | 8 | 2,877,345 | 1,979,441 | 11.394777448032983 | 252,514.36573662088 | 42,085.727622770144 | 173,714.75739894333 | 379.8259149344328 | 16.1176495552063 |
+
+Ascend C delivered **1.4044330126846478×** throughput, a **40.44330126846478%** increase over eager, while reducing peak HBM by **1.6832046508789062 GiB (9.455752130723615%)**. The native result is **252,514.36573662088 tok/s = 42,085.727622770144 tok/s/die** at **16.1176495552063 GiB**, versus eager **179,798.08467612587 tok/s** at **17.800854206085205 GiB**.
