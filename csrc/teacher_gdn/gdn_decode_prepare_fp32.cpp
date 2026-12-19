@@ -83,9 +83,12 @@ private:
         ReduceSum(rstd, square, work_[3 * HEAD_DIM], HEAD_DIM);
         PipeBarrier<PIPE_V>();
         Adds(rstd, rstd, L2_EPS, 1);
-        Rsqrt(rstd, rstd, 1);
         PipeBarrier<PIPE_V>();
-        Muls(value, value, rstd.GetValue(0), HEAD_DIM);
+        event_t event = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
+        SetFlag<HardEvent::V_S>(event);
+        WaitFlag<HardEvent::V_S>(event);
+        const float scale = 1.0f / sqrt(rstd.GetValue(0));
+        Muls(value, value, scale, HEAD_DIM);
         DataCopy(dst, value, HEAD_DIM);
     }
 

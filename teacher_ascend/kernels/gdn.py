@@ -1,4 +1,5 @@
 import importlib.util
+import os
 from pathlib import Path
 import sys
 
@@ -9,18 +10,22 @@ _EXTENSION = None
 def extension():
     global _EXTENSION
     if _EXTENSION is None:
-        here = Path(__file__).resolve()
-        repo_root = here.parents[2]
-        candidates = (
-            repo_root,
-            here.parent,
-            repo_root / "csrc" / "teacher_gdn",
-        )
-        artifacts = []
-        for directory in candidates:
-            artifacts = sorted(directory.glob("gdn_decode_prepare_ext*.so"))
-            if artifacts:
-                break
+        override = os.environ.get("GDN_EXTENSION_PATH")
+        if override:
+            artifacts = [Path(override)]
+        else:
+            here = Path(__file__).resolve()
+            repo_root = here.parents[2]
+            candidates = (
+                repo_root,
+                here.parent,
+                repo_root / "csrc" / "teacher_gdn",
+            )
+            artifacts = []
+            for directory in candidates:
+                artifacts = sorted(directory.glob("gdn_decode_prepare_ext*.so"))
+                if artifacts:
+                    break
         if not artifacts:
             raise RuntimeError(
                 "gdn_decode_prepare_ext is not built; run scripts/build_teacher_gdn.sh"

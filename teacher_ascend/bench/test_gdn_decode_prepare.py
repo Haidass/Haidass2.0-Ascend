@@ -61,7 +61,31 @@ def main():
         actual = torch.cat([cu_seqlens[:1], cu_seqlens[1:] - cu_seqlens[:-1]])
         return query.squeeze(0), key.squeeze(0), value.squeeze(0), g.squeeze(0), beta.squeeze(0), actual
 
-    def inputs(tokens, dtype, edge):
+    def exact_fp32_cast_reference(mixed_qkv, a, b, a_log, dt_bias):
+        mixed_qkv = mixed_qkv.cpu()
+        a = a.cpu().contiguous()
+        b = b.cpu().contiguous()
+        a_log = a_log.cpu()
+        dt_bias = dt_bias.cpu()
+        query, key, value = rearrange(mixed_qkv)
+
+        def normalize(source):
+            value = source.float()
+            sum_sq = value.square().sum(dim=-1, keepdim=True)
+            return (value / torch.sqrt(sum_sq + 1e-6)).to(source.dtype)
+
+        query = normalize(query)
+        key = normalize(key)
+        g = -a_log.float().exp() * torch.nn.functional.softplus(a.float() + dt_bias.float())
+        beta = b.float().sigmoid().to(b.dtype)
+        tokens = mixed_qkv.shape[0]
+        actual = torch.cat([
+            torch.zeros(1, dtype=torch.int32),
+            torch.ones(tokens, dtype=torch.int32),
+        ])
+        return query.squeeze(0), key.squeeze(0), value.squeeze(0), g, beta, actual
+
+    def inputs(tokens, dtype, edge, layout):
         mixed = torch.randn(tokens, 10240, dtype=torch.float32)
         ba = torch.randn(tokens, 96, dtype=torch.float32)
         if edge:
@@ -86,6 +110,17 @@ def main():
         mixed = mixed.to(dtype).to(device)
         ba = ba.to(dtype).to(device)
         b, a = ba.chunk(2, dim=-1)
+        if layout == "contiguous":
+            a = a.contiguous()
+            b = b.contiguous()
+        elif layout == "padded":
+            padded = torch.zeros(tokens, 160, dtype=dtype, device=device)
+            padded[:, :48] = b
+            padded[:, 80:128] = a
+            b = padded[:, :48]
+            a = padded[:, 80:128]
+        elif layout != "chunk":
+            raise ValueError(layout)
         return mixed, a, b, a_log.to(device), dt_bias.to(dtype).to(device)
 
     def compare(actual, expected):
@@ -108,6 +143,35 @@ def main():
             metrics[name] = {"max_abs_diff": max_abs, "bitwise_equal_pct": bitwise}
         return maximum, metrics
 
+    def worst_normalization_element(actual, expected, mixed_qkv):
+        sources = rearrange(mixed_qkv.cpu())[:2]
+        worst = None
+        for output_index, name in enumerate(("query", "key")):
+            got = actual[output_index].cpu()
+            want = expected[output_index].cpu()
+            diff = (got.float() - want.float()).abs()
+            flat_index = int(diff.argmax())
+            coordinates = []
+            remaining = flat_index
+            for size in reversed(diff.shape):
+                coordinates.append(remaining % size)
+                remaining //= size
+            coordinates.reverse()
+            token, head, dim = coordinates
+            source_head = sources[output_index][0, token, head].float()
+            item = {
+                "output": name,
+                "index": coordinates,
+                "src": source_head[dim].item(),
+                "sum_sq": source_head.square().sum().item(),
+                "ref": want[token, head, dim].float().item(),
+                "out": got[token, head, dim].float().item(),
+                "abs_diff": diff[token, head, dim].item(),
+            }
+            if worst is None or item["abs_diff"] > worst["abs_diff"]:
+                worst = item
+        return worst
+
     def measure(fn, values):
         for _ in range(args.warmup):
             fn(*values)
@@ -126,6 +190,7 @@ def main():
     result = {
         "device": "physical die 0 via ASCEND_RT_VISIBLE_DEVICES=0",
         "batch_sizes": batches,
+        "layouts": ["contiguous", "chunk", "padded"],
         "timing": {"iterations": args.iterations, "warmup": args.warmup, "repeats": args.repeats, "method": "host wall around asynchronous call loop followed by torch.npu.synchronize"},
         "dtypes": {},
     }
@@ -139,18 +204,50 @@ def main():
         dtype_result = {"threshold_max_abs_diff": threshold, "cases": [], "timing": []}
         for tokens in batches:
             for edge in (False, True):
-                values = inputs(tokens, dtype, edge)
-                expected = reference(*values)
-                actual = fused_fn(*values)
-                torch.npu.synchronize()
-                maximum, per_output = compare(actual, expected)
-                case = {"batch": tokens, "edge_cases": edge, "max_abs_diff": maximum, "outputs": per_output, "passed": maximum < threshold}
-                dtype_result["cases"].append(case)
-                if not case["passed"]:
-                    failed.append({"dtype": dtype_name, **case})
-                print(json.dumps({"accuracy": dtype_name, "batch": tokens, "edge": edge, "max_abs_diff": maximum, "passed": case["passed"]}), flush=True)
+                for layout in ("contiguous", "chunk", "padded"):
+                    values = inputs(tokens, dtype, edge, layout)
+                    expected = reference(*values)
+                    exact = exact_fp32_cast_reference(*values) if dtype_name == "bf16" else None
+                    actual = fused_fn(*values)
+                    torch.npu.synchronize()
+                    maximum, per_output = compare(actual, expected)
+                    exact_maximum = None
+                    exact_outputs = None
+                    if exact is not None:
+                        exact_maximum, exact_outputs = compare(actual, exact)
+                    passed = maximum < threshold and (exact_maximum is None or exact_maximum < threshold)
+                    case = {
+                        "batch": tokens,
+                        "edge_cases": edge,
+                        "layout": layout,
+                        "a_stride": list(values[1].stride()),
+                        "b_stride": list(values[2].stride()),
+                        "max_abs_diff": max(maximum, exact_maximum or 0.0),
+                        "outputs": per_output,
+                        "l2norm_reference_max_abs_diff": maximum,
+                        "exact_fp32_cast_reference": None if exact is None else {
+                            "max_abs_diff": exact_maximum,
+                            "outputs": exact_outputs,
+                        },
+                        "passed": passed,
+                    }
+                    if not passed:
+                        diagnostic_reference = exact if exact is not None and exact_maximum >= maximum else expected
+                        case["worst_normalization_element"] = worst_normalization_element(actual, diagnostic_reference, values[0])
+                        failed.append({"dtype": dtype_name, **case})
+                    dtype_result["cases"].append(case)
+                    print(json.dumps({
+                        "accuracy": dtype_name,
+                        "batch": tokens,
+                        "edge": edge,
+                        "layout": layout,
+                        "l2norm_max_abs_diff": maximum,
+                        "exact_fp32_cast_max_abs_diff": exact_maximum,
+                        "passed": passed,
+                        "worst_normalization_element": case.get("worst_normalization_element"),
+                    }), flush=True)
             if not args.accuracy_only:
-                values = inputs(tokens, dtype, False)
+                values = inputs(tokens, dtype, False, "chunk")
                 baseline = measure(reference, values)
                 fused = measure(fused_fn, values)
                 baseline_us = baseline["median_us"]

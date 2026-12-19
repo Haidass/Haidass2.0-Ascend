@@ -1,0 +1,18 @@
+{
+  "strict_returncode": 0,
+  "micro_returncode": 0,
+  "strict_passed": true,
+  "micro_accuracy_passed": true,
+  "all_micro_speedups_above_one": true,
+  "micro_fused_wall_us": {
+    "batch_1_random": 30.452259816229343,
+    "batch_2_random": 29.41837999969721,
+    "batch_4_random": 29.738000594079494,
+    "batch_8_random": 30.43483942747116,
+    "batch_16_random": 30.011420603841543,
+    "batch_32_random": 30.377439688891172,
+    "batch_64_random": 30.516060069203377,
+    "batch_96_random": 30.71146085858345
+  },
+  "passed": true
+}

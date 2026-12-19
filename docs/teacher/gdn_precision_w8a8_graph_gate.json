@@ -1,0 +1,129 @@
+{
+  "execution": "FULL_DECODE_ONLY",
+  "graph_returncode": 0,
+  "eager_returncode": null,
+  "candidate": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/gdn_precision_fix/run_20261220_000045/w8a8_graph/opt_w8a8_tp1_n160/result.json",
+  "candidate_tok_s": 133.21789049306923,
+  "candidate_elapsed_s": 28.824957262026146,
+  "candidate_output_tokens": 3840,
+  "baseline": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/w8a8_tp1_profile/opt_w8a8_tp1_n160/result.json",
+  "baseline_tok_s": 115.20864703005657,
+  "delta_tok_s": 18.009243463012666,
+  "delta_pct": 15.63185049670297,
+  "capture_marker": true,
+  "aclgraph_replay_marker": true,
+  "exact_records": 76,
+  "compared_records": 160,
+  "matching_token_positions": 3089,
+  "compared_token_positions": 3840,
+  "token_agreement_pct": 80.44270833333333,
+  "reported_parity": {
+    "reference": "/work/teacher_opt/results/phase2/w8a8_tp1_profile/opt_w8a8_tp1_n160/result.json",
+    "compared": 160,
+    "exact": false,
+    "mismatches": [
+      {
+        "index": 2,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 3,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 6,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 7,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 9,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 10,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 14,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 17,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 19,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 20,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 21,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 23,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 26,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 27,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 28,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 31,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 33,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 34,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 35,
+        "equal": false,
+        "kind": "token_ids"
+      },
+      {
+        "index": 38,
+        "equal": false,
+        "kind": "token_ids"
+      }
+    ],
+    "note": "W8A8 parity is diagnostic because quantized kernels need not reproduce BF16 tokens."
+  },
+  "passed": false
+}

@@ -96,19 +96,23 @@ Evidence: [Phase 1b Audit](docs/teacher/TEACHER_OPT_AUDIT.md) · [CANN ABI Check
 | **`FULL_DECODE_ONLY` ACLGraph (BF16 TP2)** | Isolated bench / `teacher_fast.py` smoke | `146.42` / `155.09` | `73.21` / `77.55` | `1,171.4` / `1,240.7` (proj.) | `1.33×` / `1.61×` | `137/160` exact (`96.69%` pos.); launch `-78.2%` |
 | **`W8A8 TP2` + `FULL_DECODE_ONLY` ACLGraph** | Isolated bench / `teacher_fast.py` smoke | `183.10` / `179.38` | `91.55` / `89.69` | `1,464.8` / `1,435.0` (proj.) | `1.67×` / `1.86×` | `16/16` natural ZH, `0/16` garble; best p50/p95 (`17.9/20.2 s`) |
 | **`W8A8 TP1` + `FULL_DECODE_ONLY` ACLGraph** | Isolated warm median / `teacher_fast.py` smoke | `115.21` / `116.21` | `115.21` / `116.21` | `1,843.3` / `1,859.3` (proj.) | `2.10×` / `2.41×` | `16/16` natural ZH, `0/16` garble; `0%` HCCL AllReduce |
+| **`W8A8 TP1` + ACLGraph + Ascend C `gdn_decode_prepare`** | **Isolated 160-req bench (Die 0)** | **`133.22`** | **`133.22`** | **`2,131.5` (proj.)** | **`2.43×` (`+15.63%` vs W8A8 TP1)** | **Captures & replays in ACLGraph; `96/96` kernel gate PASS; `p50/p95 -9.6%`** |
 | **LIVE PROD (`16×TP1 W8A8` `teacher_fast.py`)** | **Live 15-min prod (`54,216` reqs, `1.98M` tok)** | **`137.36` wall** | **`137.36` wall** | **`2,197.74` (measured)** | **`2.845×` live wall** | **`97.8%` mean AICore across all 16 dies** |
 
 Key architectural finding from real NPU profiling (`docs/teacher/profile_analysis.json` & `docs/teacher/host_profile_comparison.json`):
 - `FULL_DECODE_ONLY` ACLGraph cuts host `launch` calls by **`78.16%`** (`56,656 → 12,372`) and `aclrtSynchronizeStream` time from **`941.2 ms → 1.29 ms`**.
 - Under TP2, cross-die `allreduceAicpuKernel` consumed **`28.95%`** of BF16 eager device time and dominated graph execution; moving `Qwen3.8-27B-w8a8` to **`TP=1`** eliminates `allreduceAicpuKernel` completely and lets `AsyncLLM` overlap concurrent `.req` batches across 16 independent replicas.
 
-### 2.2 Experimental Ascend C GDN Kernel & Rejected Overlays (Honest Audit)
+### 2.2 Precision-Fixed Ascend C GDN Kernel (`+15.63%` in `W8A8 TP1` ACLGraph) & Rejected Eager Overlays
 
-The native Ascend C `gdn_decode_prepare` kernel (`csrc/teacher_gdn/`, fusing QKV split/rearrange + L2 norm + GDN gating) compiles cleanly on both CANN 9.0.0 (`dav-2201` / `dav-c310-vec`) and CANN 9.2.0-beta.2, and achieves **`14.11×–16.18×`** BF16 (`424.76 → 30.10 µs` at `B=1`) and **`16.30×–19.43×`** FP32 (`447.41 → 27.45 µs` at `B=1`) standalone micro-benchmark speedups (`docs/teacher/gdn_verified_summary.json`).
+The native Ascend C `gdn_decode_prepare` kernel (`csrc/teacher_gdn/`, fusing QKV split/rearrange + L2 norm + GDN gating) had an initial `Rsqrt` precision + missing `HardEvent::V_S` sync bug (`1.13e-3` FP32 / `1.95e-3` BF16). After replacing `Rsqrt` with explicit `HardEvent::V_S` sync + `1.0f / sqrt(rstd.GetValue(0))` ([Precision Fix Report](docs/teacher/GDN_PRECISION_FIX_REPORT.md) · [Standalone Gate JSON](docs/teacher/gdn_precision_standalone_gate.json) · [W8A8 ACLGraph Gate JSON](docs/teacher/gdn_precision_w8a8_graph_gate.json)):
 
-**Not promoted to production serving** for two strictly verified reasons:
-1. **Strict numerical gate**: Q/K L2 normalization reached `max_abs_diff = 0.001953` (BF16, 1 ULP, above the strict `< 1e-3` gate) and `0.001129` (FP32, above `< 1e-5`); value, sequence lengths, and beta were exact (`0.0`).
-2. **End-to-end eager impact**: Plugging the fused prepare op into eager `vllm-ascend` measured `109.68 vs 111.22 tok/s` (`-1.38%`, `126/160` exact), and the host-sync tuple overlay measured `107.21 vs 109.75 tok/s` (`-2.32%`, `160/160` exact). Both are retained strictly as documented negative/experimental engineering evidence rather than deployed overlays.
+- **Strict `96/96` numerical gates PASS** (`dav-2201`, Die 0, batches `1..96`, random + edge + non-contiguous layouts):
+  - **FP32 (`< 1e-5` gate)**: `query/key` **`5.96e-8`** (`18,950×` error reduction), `value/beta/seq = 0.0`, `g <= 9.54e-7`.
+  - **BF16 (`< 1e-3` gate)**: **`0.0` bit-exact** on `query/key/value/beta` against the production `DeviceOperator` + `l2norm_fwd` reference (`docs/teacher/gdn_precision_micro.json`); `<= 9.77e-4` across all 48 non-contiguous stress cases.
+- **Standalone microbenchmark**: **`14.16×–20.67×`** wall speedup (`432.3–636.5 µs → 30.5–31.1 µs` across `B=1..96`).
+- **End-to-end `W8A8 TP1 FULL_DECODE_ONLY` ACLGraph**: Captures and replays cleanly inside ACLGraph (`Replaying aclgraph`), lifting 160-request single-die throughput **`115.21 → 133.22 tok/s` (`+15.63%`)** and cutting `p50/p95` latency by **`-9.6%`** (`22.12/30.75 s → 20.00/27.81 s`). Against unpatched `W8A8 TP1`, greedy decode matches `160/160` on tokens `0..2`, `76/160` exact full sequences (`80.44%` token positions), with fluent equivalent Chinese.
+- **Rejected eager-only overlays**: The synchronized host-tuple overlay (`107.21 vs 109.75 tok/s`, `-2.32%`) remains rejected and is not promoted.
 
 ---
 
