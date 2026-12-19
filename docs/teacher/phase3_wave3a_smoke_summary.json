@@ -1,0 +1,46 @@
+{
+  "run": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/smoke/run_20261220_004129",
+  "requests": 320,
+  "output_tokens": 7680,
+  "wall_seconds": 57.62828119797632,
+  "wall_output_tok_s": 133.26789972472216,
+  "delta_vs_133_22_pct": 0.03595535559386409,
+  "schema_compatible": true,
+  "capture_marker": true,
+  "aclgraph_replay_marker": true,
+  "graph_fallback": false,
+  "quality": {
+    "prompt_count": 16,
+    "garbling_count": 0,
+    "strict_zero_latin_failures": 1,
+    "automatic_pass_count": 15,
+    "manual_review": {
+      "reviewed_entries": 16,
+      "coherent_chinese_count": 16,
+      "garbling_count": 0,
+      "english_bleed_count_under_strict_zero_latin_rule": 1,
+      "english_bleed_indices": [
+        10
+      ],
+      "notes": "All 16 outputs are coherent Chinese. Entry 10 contains the technical acronym 'AI' in 'AI\u751f\u6210\u7684'; the automatic zero-Latin gate correctly remains failed."
+    }
+  },
+  "restoration": {
+    "pass": "smoke",
+    "test_returncode": 2,
+    "restored": true,
+    "stop0_removed": true,
+    "production_container": "zc-zh90-teacher-0",
+    "production_running": true,
+    "factory_v5_client_command": "python3 -u scripts/zh90/factory5.py 0 Qwen3.8-27B-w8a8",
+    "aicore_max_pct": 100,
+    "aicore_above_80": true,
+    "fleet_monitor_resumed": true,
+    "dies_1_15_container_ids_unchanged": true,
+    "die0_borrow_seconds": 253,
+    "die0_borrow_under_10_minutes": true,
+    "device_mapping": [
+      "/dev/davinci0"
+    ]
+  }
+}

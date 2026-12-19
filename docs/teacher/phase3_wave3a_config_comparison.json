@@ -1,0 +1,125 @@
+{
+  "scope": "W8A8 TP1 FULL_DECODE_ONLY + gdn_decode_prepare; single 320-request offline generate including queued prefill",
+  "reference_production_smoke_output_tok_s": 133.26789972472216,
+  "user_supplied_phase2_reference_output_tok_s": 133.22,
+  "configs": [
+    {
+      "max_num_seqs": 96,
+      "gpu_memory_utilization": 0.92,
+      "max_num_batched_tokens": 8192,
+      "capture_sizes": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64,
+        96
+      ],
+      "requests": 320,
+      "output_tokens": 7680,
+      "elapsed_s": 76.19291890400928,
+      "output_tok_s": 100.79676839360302,
+      "request_latency_p50_s": 55.48985370900482,
+      "request_latency_p95_s": 72.05526116795954,
+      "ttft_p50_s": 44.48879027366638,
+      "ttft_p95_s": 73.67108198404313,
+      "production_reference_precision_passed": true,
+      "dual_reference_precision_passed": true,
+      "max_abs_diff_production_reference": 0.0009765625,
+      "max_abs_diff_dual_reference": 0.0009765625,
+      "precision_eligible": true,
+      "restoration": {
+        "restored": true,
+        "aicore_max_pct": 100,
+        "dies_1_15_container_ids_unchanged": true,
+        "fleet_monitor_resumed": true
+      },
+      "run": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/offline_b96/run_20261220_005112",
+      "delta_vs_96_pct": 0.0
+    },
+    {
+      "max_num_seqs": 160,
+      "gpu_memory_utilization": 0.92,
+      "max_num_batched_tokens": 8192,
+      "capture_sizes": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64,
+        96,
+        128,
+        160
+      ],
+      "requests": 320,
+      "output_tokens": 7680,
+      "elapsed_s": 48.94414712302387,
+      "output_tok_s": 156.9135525172374,
+      "request_latency_p50_s": 30.715003702964168,
+      "request_latency_p95_s": 47.09429090603371,
+      "ttft_p50_s": 24.035117983818054,
+      "ttft_p95_s": 46.439511787891384,
+      "production_reference_precision_passed": true,
+      "dual_reference_precision_passed": false,
+      "max_abs_diff_production_reference": 0.0009765625,
+      "max_abs_diff_dual_reference": 0.001953125,
+      "precision_eligible": false,
+      "restoration": {
+        "restored": true,
+        "aicore_max_pct": 100,
+        "dies_1_15_container_ids_unchanged": true,
+        "fleet_monitor_resumed": true
+      },
+      "run": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/offline_b160/run_20261220_011707",
+      "delta_vs_96_pct": 55.67319768080561
+    },
+    {
+      "max_num_seqs": 192,
+      "gpu_memory_utilization": 0.92,
+      "max_num_batched_tokens": 8192,
+      "capture_sizes": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64,
+        96,
+        128,
+        160,
+        192
+      ],
+      "requests": 320,
+      "output_tokens": 7680,
+      "elapsed_s": 49.02749498304911,
+      "output_tok_s": 156.64679589800178,
+      "request_latency_p50_s": 30.74110912589822,
+      "request_latency_p95_s": 47.160445863491624,
+      "ttft_p50_s": 24.067723155021667,
+      "ttft_p95_s": 46.45477250814438,
+      "production_reference_precision_passed": true,
+      "dual_reference_precision_passed": false,
+      "max_abs_diff_production_reference": 0.0009765625,
+      "max_abs_diff_dual_reference": 0.001953125,
+      "precision_eligible": false,
+      "restoration": {
+        "restored": true,
+        "aicore_max_pct": 100,
+        "dies_1_15_container_ids_unchanged": true,
+        "fleet_monitor_resumed": true
+      },
+      "run": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/offline_b192/run_20261220_012529",
+      "delta_vs_96_pct": 55.40854969309039
+    }
+  ],
+  "fastest_diagnostic_max_num_seqs": 160,
+  "strict_dual_reference_eligible_max_num_seqs": [
+    96
+  ],
+  "precision_note": "The batch-160 edge contiguous case has 100% bitwise Q/K parity with production NPU l2norm but differs from the independent CPU-FP32-rounded reference by one BF16 ULP (0.001953125). The dual-reference gate remains failed."
+}

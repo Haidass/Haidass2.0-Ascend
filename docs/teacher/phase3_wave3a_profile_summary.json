@@ -1,0 +1,191 @@
+{
+  "run": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/profile/run_20261220_013357",
+  "raw": {
+    "op_statistic.csv": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/profile/run_20261220_013357/profile/opt_w8a8_tp1_n8/traces/opt_w8a8_tp1_rank0_1048_20261219173748591_ascend_pt/ASCEND_PROFILER_OUTPUT/op_statistic.csv",
+    "api_statistic.csv": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/profile/run_20261220_013357/profile/opt_w8a8_tp1_n8/traces/opt_w8a8_tp1_rank0_1048_20261219173748591_ascend_pt/ASCEND_PROFILER_OUTPUT/api_statistic.csv",
+    "kernel_details.csv": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/profile/run_20261220_013357/profile/opt_w8a8_tp1_n8/traces/opt_w8a8_tp1_rank0_1048_20261219173748591_ascend_pt/ASCEND_PROFILER_OUTPUT/kernel_details.csv"
+  },
+  "top10_device_ops": [
+    {
+      "op_type": "QuantBatchMatmulV3",
+      "core_type": "MIX_AIC",
+      "count": 5408,
+      "total_us": 748498.563,
+      "avg_us": 138.406,
+      "max_us": 2088.958,
+      "ratio_pct": 45.79
+    },
+    {
+      "op_type": "MatMulV2",
+      "core_type": "AI_CORE",
+      "count": 2474,
+      "total_us": 166983.883,
+      "avg_us": 67.496,
+      "max_us": 2104.298,
+      "ratio_pct": 10.215
+    },
+    {
+      "op_type": "Transpose",
+      "core_type": "AI_VECTOR_CORE",
+      "count": 2592,
+      "total_us": 67915.101,
+      "avg_us": 26.202,
+      "max_us": 148.797,
+      "ratio_pct": 4.155
+    },
+    {
+      "op_type": "RecurrentGatedDeltaRule",
+      "core_type": "AI_VECTOR_CORE",
+      "count": 1152,
+      "total_us": 61992.262,
+      "avg_us": 53.813,
+      "max_us": 63.699,
+      "ratio_pct": 3.792
+    },
+    {
+      "op_type": "recompute_w_u_fwd_kernel",
+      "core_type": "MIX_AIC",
+      "count": 96,
+      "total_us": 55379.214,
+      "avg_us": 576.867,
+      "max_us": 1002.18,
+      "ratio_pct": 3.388
+    },
+    {
+      "op_type": "ChunkGatedDeltaRuleFwdH",
+      "core_type": "MIX_AIC",
+      "count": 96,
+      "total_us": 46592.929,
+      "avg_us": 485.343,
+      "max_us": 869.163,
+      "ratio_pct": 2.85
+    },
+    {
+      "op_type": "DynamicQuant",
+      "core_type": "AI_VECTOR_CORE",
+      "count": 5408,
+      "total_us": 45690.069,
+      "avg_us": 8.449,
+      "max_us": 171.877,
+      "ratio_pct": 2.795
+    },
+    {
+      "op_type": "SwiGlu",
+      "core_type": "AI_VECTOR_CORE",
+      "count": 1664,
+      "total_us": 39432.57,
+      "avg_us": 23.697,
+      "max_us": 325.174,
+      "ratio_pct": 2.412
+    },
+    {
+      "op_type": "merge_16x16_to_64x64_inverse_kernel",
+      "core_type": "MIX_AIC",
+      "count": 96,
+      "total_us": 35689.386,
+      "avg_us": 371.764,
+      "max_us": 740.725,
+      "ratio_pct": 2.183
+    },
+    {
+      "op_type": "CausalConv1d",
+      "core_type": "MIX_AIC",
+      "count": 1248,
+      "total_us": 35612.929,
+      "avg_us": 28.536,
+      "max_us": 284.694,
+      "ratio_pct": 2.179
+    }
+  ],
+  "selected_ops": {
+    "Transpose": {
+      "op_type": "Transpose",
+      "core_type": "AI_VECTOR_CORE",
+      "count": 2592,
+      "total_us": 67915.101,
+      "avg_us": 26.202,
+      "max_us": 148.797,
+      "ratio_pct": 4.155
+    },
+    "CausalConv1d": {
+      "op_type": "CausalConv1d",
+      "core_type": "MIX_AIC",
+      "count": 1248,
+      "total_us": 35612.929,
+      "avg_us": 28.536,
+      "max_us": 284.694,
+      "ratio_pct": 2.179
+    },
+    "gdn_decode_prepare": {
+      "op_type": "gdn_decode_prepare",
+      "core_type": "AI_VECTOR_CORE",
+      "count": 1152,
+      "total_us": 11320.157,
+      "avg_us": 9.827,
+      "max_us": 11.26,
+      "ratio_pct": 0.693
+    },
+    "_layer_norm_fwd_1pass_kernel_npu_0": {
+      "op_type": "_layer_norm_fwd_1pass_kernel_npu_0",
+      "core_type": "AI_VECTOR_CORE",
+      "count": 1152,
+      "total_us": 5212.315,
+      "avg_us": 4.525,
+      "max_us": 5.34,
+      "ratio_pct": 0.319
+    },
+    "RecurrentGatedDeltaRule": {
+      "op_type": "RecurrentGatedDeltaRule",
+      "core_type": "AI_VECTOR_CORE",
+      "count": 1152,
+      "total_us": 61992.262,
+      "avg_us": 53.813,
+      "max_us": 63.699,
+      "ratio_pct": 3.792
+    }
+  },
+  "conv_weight_transpose": [
+    {
+      "input_shapes": "\"10240,4;2\"",
+      "output_shapes": "\"4,10240\"",
+      "count": 1248,
+      "total_us": 25859.160999999964
+    }
+  ],
+  "causal_conv_by_shape": [
+    {
+      "input_shapes": "\"509,10240;4,10240;;210,3,10240;2;1;1;\"",
+      "output_shapes": "\"509,10240\"",
+      "count": 48,
+      "total_us": 2690.1479999999997
+    },
+    {
+      "input_shapes": "\"1,10240;4,10240;;210,3,10240;2;1;;\"",
+      "output_shapes": "\"1,10240\"",
+      "count": 48,
+      "total_us": 433.934
+    },
+    {
+      "input_shapes": "\"3462,10240;4,10240;;210,3,10240;9;8;8;\"",
+      "output_shapes": "\"3462,10240\"",
+      "count": 48,
+      "total_us": 13436.012
+    },
+    {
+      "input_shapes": "\"8,10240;4,10240;;210,3,10240;9;8;;\"",
+      "output_shapes": "\"8,10240\"",
+      "count": 1104,
+      "total_us": 19052.82899999998
+    }
+  ],
+  "decode_causal_conv_us": 19486.76299999998,
+  "estimated_decode_weight_transpose_us": 23869.994769230736,
+  "candidate_2_decode_gated_rms_norm_us": 5212.315,
+  "selection": {
+    "selected": "candidate_1_causal_conv1d_update_plus_gdn_decode_prepare",
+    "reason": "Decode pays CausalConv1d and gdn_decode_prepare plus repeated [10240,4] to [4,10240] weight transposes. No post-GDN transpose shape appears; candidate 2 addresses only the 0.319% gated norm.",
+    "decode_transpose_call_count": 1152,
+    "total_transpose_call_count": 1248,
+    "decode_transpose_estimate_method": "1152/1248 of the identical conv-weight transpose shape aggregate"
+  }
+}

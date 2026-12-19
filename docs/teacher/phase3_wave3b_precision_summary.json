@@ -1,0 +1,118 @@
+{
+  "gate": {
+    "bf16_max_abs_diff": 0.001,
+    "fp32_max_abs_diff": 1e-05,
+    "strict_comparison": "Both production-reference and independent CPU-reference checks must pass; production-only results are reported separately."
+  },
+  "bf16_candidates": {
+    "sequential": {
+      "path": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/fused_strict/run_20261220_025446/strict.json",
+      "source_sha256": {
+        "gdn_decode_fused.cpp": "7b3e83b6498d9554afb0bfdcba52dcb43a6c405e829b2d0fcc515ba51641a8f4",
+        "gdn_decode_fused_fp32.cpp": "82822e8266cb12581773b737fd3a05c1ce2d47d12826cfa2ade4ee521f1c7cc2",
+        "gdn_decode_prepare_ext.cpython-312-aarch64-linux-gnu.so": "3d00c38a8a9a6dae4663869e18ac3f534874fcc9244e5c96b1cb057e1ec5cdca"
+      },
+      "cases": 66,
+      "dual_reference_failed_cases": 21,
+      "production_reference_failed_cases": 17,
+      "cpu_reference_failed_cases": 20,
+      "production_vs_cpu_conflict_cases": 8,
+      "max_production_abs_diff": 0.00390625,
+      "max_cpu_abs_diff": 0.0078125,
+      "accepted": false
+    },
+    "pairwise": {
+      "path": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/fused_strict/run_20261220_034530/strict.json",
+      "source_sha256": {
+        "gdn_decode_fused.cpp": "5f5144d7a118db2d2a3dfd284e4f7b4c4ea13f32d1dfb0f1e3590e6eb92cb0de",
+        "gdn_decode_fused_fp32.cpp": "82822e8266cb12581773b737fd3a05c1ce2d47d12826cfa2ade4ee521f1c7cc2",
+        "gdn_decode_prepare_ext.cpython-312-aarch64-linux-gnu.so": "6aef166f684c7fe07359174227586978050b46bf8744cc4e377b403754eb3db5"
+      },
+      "cases": 66,
+      "dual_reference_failed_cases": 21,
+      "production_reference_failed_cases": 17,
+      "cpu_reference_failed_cases": 20,
+      "production_vs_cpu_conflict_cases": 8,
+      "max_production_abs_diff": 0.00390625,
+      "max_cpu_abs_diff": 0.0078125,
+      "accepted": false
+    },
+    "native_swish": {
+      "path": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/fused_strict/run_20261220_040707/strict.json",
+      "source_sha256": {
+        "gdn_decode_fused.cpp": "4ac01d14d099e7dba892d9db630be24a199da9a890628cad35ad155f98e422dd",
+        "gdn_decode_fused_fp32.cpp": "82822e8266cb12581773b737fd3a05c1ce2d47d12826cfa2ade4ee521f1c7cc2",
+        "gdn_decode_prepare_ext.cpython-312-aarch64-linux-gnu.so": "beef9968d2a23b164e73acff130ef1d026174cf9b593d8a2ed0bf7424dc3c288"
+      },
+      "cases": 66,
+      "dual_reference_failed_cases": 66,
+      "production_reference_failed_cases": 66,
+      "cpu_reference_failed_cases": 66,
+      "production_vs_cpu_conflict_cases": 8,
+      "max_production_abs_diff": 3.75,
+      "max_cpu_abs_diff": 3.75,
+      "accepted": false
+    }
+  },
+  "fp32_sequential": {
+    "path": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/fused_strict_fp32/run_20261220_030000/strict.json",
+    "source_sha256": {
+      "gdn_decode_fused.cpp": "7b3e83b6498d9554afb0bfdcba52dcb43a6c405e829b2d0fcc515ba51641a8f4",
+      "gdn_decode_fused_fp32.cpp": "82822e8266cb12581773b737fd3a05c1ce2d47d12826cfa2ade4ee521f1c7cc2",
+      "gdn_decode_prepare_ext.cpython-312-aarch64-linux-gnu.so": "3d00c38a8a9a6dae4663869e18ac3f534874fcc9244e5c96b1cb057e1ec5cdca"
+    },
+    "cases": 66,
+    "failed_cases": 24,
+    "failed_outputs": {
+      "g": 24
+    },
+    "max_abs_diff": 1.52587890625e-05,
+    "max_abs_diff_excluding_g": 4.76837158203125e-07,
+    "reference_note": "Production CausalConv1d does not support FP32; independent CPU-FP32 convolution and prepare reference used.",
+    "accepted": false
+  },
+  "sequential_microbenchmark": [
+    {
+      "batch": 1,
+      "production_cached_weights_us": 274.21144768595695,
+      "production_per_call_transpose_us": 306.13545095548034,
+      "fused_us": 59.636845253407955,
+      "speedup_vs_cached": 4.5980206786724205,
+      "speedup_vs_per_call_transpose": 5.1333273860254405
+    },
+    {
+      "batch": 8,
+      "production_cached_weights_us": 259.43874497897923,
+      "production_per_call_transpose_us": 294.6874010376632,
+      "fused_us": 50.45084981247783,
+      "speedup_vs_cached": 5.142405845358291,
+      "speedup_vs_per_call_transpose": 5.8410790330191675
+    },
+    {
+      "batch": 96,
+      "production_cached_weights_us": 286.9590534828603,
+      "production_per_call_transpose_us": 324.08530241809785,
+      "fused_us": 152.31469878926873,
+      "speedup_vs_cached": 1.8839879260758379,
+      "speedup_vs_per_call_transpose": 2.127734913269783
+    }
+  ],
+  "candidate_2": {
+    "selected": false,
+    "reason": "Fresh profile attributes only 0.319% to decode gated RMS norm and finds no post-GDN transpose shape; Rank-3 transpose is dominated by convolution weight layout conversion."
+  },
+  "restoration_evidence": "Each referenced run directory contains restoration.json; see phase3_restoration_summary.json for the compact aggregate.",
+  "fp32_atanh_series": {
+    "path": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/fused_strict_fp32/run_20261220_035451/strict.json",
+    "source_sha256": {
+      "gdn_decode_fused.cpp": "5f5144d7a118db2d2a3dfd284e4f7b4c4ea13f32d1dfb0f1e3590e6eb92cb0de",
+      "gdn_decode_fused_fp32.cpp": "82822e8266cb12581773b737fd3a05c1ce2d47d12826cfa2ade4ee521f1c7cc2",
+      "gdn_decode_prepare_ext.cpython-312-aarch64-linux-gnu.so": "6aef166f684c7fe07359174227586978050b46bf8744cc4e377b403754eb3db5"
+    },
+    "cases": 66,
+    "failed_cases": 24,
+    "max_abs_diff": 1.52587890625e-05,
+    "result": "Rejected: the same 24 gating-only failures and maximum error as the original Ln path.",
+    "accepted": false
+  }
+}

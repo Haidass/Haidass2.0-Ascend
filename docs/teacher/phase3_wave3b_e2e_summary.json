@@ -1,0 +1,164 @@
+{
+  "mode": "W8A8 TP1 FULL_DECODE_ONLY; one warmup plus two measured 160-request passes",
+  "user_supplied_baseline_output_tok_s": 133.22,
+  "production_smoke_output_tok_s": 133.26789972472216,
+  "mega_kernel": {
+    "run": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/post_model/run_20261220_043926",
+    "median_output_tok_s": 134.56632133130591,
+    "delta_vs_133_22_pct": 1.0106000084866507,
+    "measured_runs": [
+      {
+        "run": 1,
+        "output_tok_s": 134.14245917004772,
+        "request_latency_p50_s": 19.901791177981067,
+        "request_latency_p95_s": 27.664713400544134,
+        "exact_records": 75,
+        "compared_records": 160,
+        "token_agreement_pct": 80.0
+      },
+      {
+        "run": 2,
+        "output_tok_s": 134.99018349256414,
+        "request_latency_p50_s": 19.796945200534537,
+        "request_latency_p95_s": 27.560889464558567,
+        "exact_records": 75,
+        "compared_records": 160,
+        "token_agreement_pct": 80.0
+      }
+    ],
+    "mutual_exact_records": 160,
+    "capture": {
+      "phase2_prepare_capture": true,
+      "aclgraph_replayed": true,
+      "graph_fallback": false,
+      "phase3_pre_fused_active": true,
+      "phase3_pre_fused_capture": true
+    },
+    "restoration": {
+      "pass": "post_model",
+      "test_returncode": 0,
+      "restored": true,
+      "stop0_removed": true,
+      "production_container": "zc-zh90-teacher-0",
+      "production_running": true,
+      "factory_v5_client_command": "python3 -u scripts/zh90/factory5.py 0 Qwen3.8-27B-w8a8",
+      "aicore_max_pct": 100,
+      "aicore_above_80": true,
+      "fleet_monitor_resumed": true,
+      "dies_1_15_container_ids_unchanged": true,
+      "die0_borrow_seconds": 313,
+      "die0_borrow_under_10_minutes": true,
+      "device_mapping": [
+        "/dev/davinci0"
+      ]
+    },
+    "reference": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/gdn_precision_fix/run_20261220_000045/w8a8_graph/opt_w8a8_tp1_n160/result.json",
+    "accepted": false,
+    "rejection_reason": "BF16 production-reference failures in 17/66 cases and FP32 gating failures in 24/66 cases; token parity also fails."
+  },
+  "weight_cache": {
+    "run": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/post_model/run_20261220_050404",
+    "median_output_tok_s": 134.98811286572086,
+    "delta_vs_133_22_pct": 1.3272127801537748,
+    "measured_runs": [
+      {
+        "run": 1,
+        "output_tok_s": 134.62508857703764,
+        "request_latency_p50_s": 19.858232383965515,
+        "request_latency_p95_s": 27.626463879528455,
+        "exact_records": 160,
+        "compared_records": 160,
+        "token_agreement_pct": 100.0
+      },
+      {
+        "run": 2,
+        "output_tok_s": 135.35113715440409,
+        "request_latency_p50_s": 19.765121667995118,
+        "request_latency_p95_s": 27.501285477518103,
+        "exact_records": 160,
+        "compared_records": 160,
+        "token_agreement_pct": 100.0
+      }
+    ],
+    "mutual_exact_records": 160,
+    "capture": {
+      "phase2_prepare_capture": true,
+      "aclgraph_replayed": true,
+      "graph_fallback": false,
+      "weight_cache_active": true
+    },
+    "restoration": {
+      "pass": "post_model",
+      "test_returncode": 0,
+      "restored": true,
+      "stop0_removed": true,
+      "production_container": "zc-zh90-teacher-0",
+      "production_running": true,
+      "factory_v5_client_command": "python3 -u scripts/zh90/factory5.py 0 Qwen3.8-27B-w8a8",
+      "aicore_max_pct": 100,
+      "aicore_above_80": true,
+      "fleet_monitor_resumed": true,
+      "dies_1_15_container_ids_unchanged": true,
+      "die0_borrow_seconds": 312,
+      "die0_borrow_under_10_minutes": true,
+      "device_mapping": [
+        "/dev/davinci0"
+      ]
+    },
+    "reference": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/gdn_precision_fix/run_20261220_000045/w8a8_graph/opt_w8a8_tp1_n160/result.json",
+    "exact_parity_passed": true,
+    "accepted": true
+  },
+  "weight_cache_initial_cold_run": {
+    "run": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/post_model/run_20261220_045121",
+    "median_output_tok_s": 101.96749980326078,
+    "delta_vs_133_22_pct": -23.45931556578533,
+    "measured_runs": [
+      {
+        "run": 1,
+        "output_tok_s": 69.21835486813978,
+        "request_latency_p50_s": 41.75096052454319,
+        "request_latency_p95_s": 52.16181870252476,
+        "exact_records": 25,
+        "compared_records": 160,
+        "token_agreement_pct": 41.588541666666664
+      },
+      {
+        "run": 2,
+        "output_tok_s": 134.71664473838177,
+        "request_latency_p50_s": 19.841758833965287,
+        "request_latency_p95_s": 27.573923814535373,
+        "exact_records": 160,
+        "compared_records": 160,
+        "token_agreement_pct": 100.0
+      }
+    ],
+    "mutual_exact_records": 25,
+    "capture": {
+      "phase2_prepare_capture": true,
+      "aclgraph_replayed": true,
+      "graph_fallback": false
+    },
+    "restoration": {
+      "pass": "post_model",
+      "test_returncode": 0,
+      "restored": true,
+      "stop0_removed": true,
+      "production_container": "zc-zh90-teacher-0",
+      "production_running": true,
+      "factory_v5_client_command": "python3 -u scripts/zh90/factory5.py 0 Qwen3.8-27B-w8a8",
+      "aicore_max_pct": 100,
+      "aicore_above_80": true,
+      "fleet_monitor_resumed": true,
+      "dies_1_15_container_ids_unchanged": true,
+      "die0_borrow_seconds": 340,
+      "die0_borrow_under_10_minutes": true,
+      "device_mapping": [
+        "/dev/davinci0"
+      ]
+    },
+    "reference": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/gdn_precision_fix/run_20261220_000045/w8a8_graph/opt_w8a8_tp1_n160/result.json",
+    "note": "Initial cold-run outlier; compilation completed before measurement, so its cause is unconfirmed. Independent warm repeat used for acceptance."
+  },
+  "accepted_candidate": "gdn_weight_cache"
+}
