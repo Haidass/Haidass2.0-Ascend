@@ -62,9 +62,9 @@ while (( SECONDS < MAX_WAIT_SECONDS )); do
                 source /usr/local/Ascend/cann-9.2.0-beta.2/bin/setenv.bash >/dev/null 2>&1
                 export PYTHONPATH=/job/src:/job:${PYTHONPATH:-}
                 /opt/venvs/training/bin/python -m haidass_ascend.bench.bench_ascendc \
-                    --device npu:0 --checkpoint /job/base --report docs/ascendc_pr1_bench.json &&
+                    --device npu:0 --checkpoint /job/base --report docs/haidass/ascendc_pr1_bench.json &&
                 /opt/venvs/training/bin/python -m haidass_ascend.bench.bench_train_kernel \
-                    --device npu:0 --report docs/ascendc_pr2_train_bench.json
+                    --device npu:0 --report docs/haidass/ascendc_pr2_train_bench.json
             '
         status=$?
         echo "benchmarks_exit=$status finished=$(date --iso-8601=seconds) physical_die=$die"

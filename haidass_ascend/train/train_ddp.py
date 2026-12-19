@@ -336,7 +336,7 @@ def main():
     parser.add_argument('--checkpoint')
     parser.add_argument('--data-root',default='data/en_sft0')
     parser.add_argument('--run-root',default='runs')
-    parser.add_argument('--report',default='docs/ascendc_pr4_train_e2e.json')
+    parser.add_argument('--report',default='docs/haidass/ascendc_pr4_train_e2e.json')
     parser.add_argument('--bench-report')
     parser.add_argument('--benchmark-steps',type=int,default=0)
     parser.add_argument('--warmup-steps',type=int,default=8)

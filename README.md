@@ -1,99 +1,145 @@
 # Haidass2.0-Ascend
 
-Single-node multi-NPU training and inference optimization library for **Haidass 2.0 (146M)** on **Huawei Ascend** (tested on **Atlas 800T A3**, 8× dual-die Ascend 910 / 16 logical dies, 1 TiB HBM, HCCS_SW + SIO interconnect).
+Single-node multi-NPU training, rollout, and teacher-serving optimization library for **Haidass 2.0** on **Huawei Ascend** (tested on **Atlas 800T A3**, 8× dual-die Ascend 910 / 16 logical dies, 1 TiB HBM, HCCS_SW + SIO interconnect).
 
-> Built in parallel with the **Haidass-Chat-2.0-146M** post-training program: every verified kernel, graph-capture, and distributed-training speedup in this repository is immediately deployed back into live SFT, Rollout, and Online GRPO workloads.
+This repository maintains **two complementary optimization tracks** that power our end-to-end post-training and mid-training pipelines on Ascend:
 
-## Haidass 2.0 Architecture Highlights (Optimization Targets)
+1. **Track 1 — Haidass 2.0 (146M) Training, Mid-Training & Rollout Optimization (`haidass_ascend/`, `csrc/haidass/`)**: Native Ascend C (`dav-2201`) forward/backward kernels, `ACLGraph` static decode, 16-die HCCL DDP mid-training (`~869K–894K tok/s` across 16 dies), N-gram table transplantation (`0.0` diff), and fused chunked GRPO loss.
+2. **Track 2 — Teacher LLM (`Qwen3.8-27B` / `Qwen3.5` GDN) `vllm-ascend` Serving & Ascend C Optimization (`teacher_ascend/`, `csrc/teacher_gdn/`)**: Drop-in `AsyncLLM` file-queue / HTTP teacher server with `FULL_DECODE_ONLY` ACLGraph + `W8A8 TP1` (live-verified **`2,197.7 tok/s`** across 16 dies, **`2.845×`** over the `772.55 tok/s` `8×TP2 BF16 eager` baseline at **`97.8%`** mean AICore), full NPU profiler audits, and a standalone Ascend C GDN decode-prepare prototype (`14.11×–19.43×` micro-benchmark, honestly documented as experimental and not promoted to serving).
 
+---
+
+## Repository Structure
+
+```text
+Haidass2.0-Ascend/
+├── csrc/
+│   ├── haidass/        # Track 1: Haidass 2.0 Ascend C kernels (N-gram, packed/decode QKV, head_gate, residual RMSNorm)
+│   └── teacher_gdn/    # Track 2: Experimental Ascend C GDN decode-prepare kernel (BF16 + FP32)
+├── haidass_ascend/     # Track 1 Python package (kept at repo root for zero-breakage imports)
+│   ├── train/          # 16-die HCCL DDP, TND packing, full-token causal LM & SFT/GRPO training
+│   ├── infer/          # Batched KV-cache, ACLGraph static decode, multi-die shared-prefix GRPO rollout
+│   ├── kernels/        # Native Ascend C adapters, chunked CE, fused GRPO/KL loss, N-gram ops
+│   ├── tools/          # Cross-lingual N-gram table transplantation (transplant_ngram.py)
+│   └── bench/          # Numerical parity gates and throughput/HBM harnesses
+├── teacher_ascend/     # Track 2 Python package (Qwen3.8-27B / GDN serving & profiling)
+│   ├── serve/          # teacher_fast.py (drop-in AsyncLLM file-queue + HTTP server with ACLGraph & W8A8)
+│   ├── kernels/        # Python loader for experimental gdn_decode_prepare_ext*.so
+│   └── bench/          # Teacher replay benchmark, W8A8 quality audit, NPU trace analyzers, GDN microbench
+├── scripts/            # Unified build & launch entrypoints for both tracks
+│   ├── build_ascendc.sh          # Build haidass_ascend_c*.so from csrc/haidass/
+│   ├── build_teacher_gdn.sh      # Build gdn_decode_prepare_ext*.so from csrc/teacher_gdn/
+│   ├── build_teacher_gdn_cpu.sh  # CPU-only ccec compile check (dav-c310-vec)
+│   ├── serve_teacher_fast.sh     # Launch wrapper for teacher_ascend/serve/teacher_fast.py
+│   ├── launch_ddp.sh             # Multi-die torchrun HCCL DDP launcher
+│   └── run_when_idle.sh          # Die-aware benchmark runner
+└── docs/
+    ├── haidass/        # Track 1 audit (ASCEND_AUDIT.md) + PR #1–#21 verified benchmark JSONs
+    └── teacher/        # Track 2 audit, CANN ABI check, Phase 2 report, live 16×TP1 report, JSON evidence
+```
+
+---
+
+## Track 1: Haidass 2.0 (146M) Training, Mid-Training & Rollout Optimization
+
+### Architecture Optimization Targets
 - **Parameters**: `145,952,188` trainable parameters + `468,750` int64 N-gram lookup buffers (`146.4M` total)
-- **Backbone**: 31 layers, `hidden_size=512`, `intermediate_size=1664`, 8 attention heads (`head_dim=64`), native `max_position_embeddings=2048`
-- **Custom Architectural Primitives**:
-  1. **Layer-2 N-gram Memory Table (`HaidassNGram`)**: `210,938` bigrams + `23,437` trigrams (`torch.searchsorted` exact lookup -> `234,376 × 64` table)
-  2. **Causal 3-Tap Depthwise Conv (`canon`)**: per-layer 2-token causal QKV history with strict document-boundary masking
-  3. **QK-Norm + Partial RoPE (`0.5` frac) + Head Sigmoid Gate (`head_gate`) + First-Layer Value Residual (`value_residual`)**
-  4. **Document-Boundary Reset (`eos_resets_context=True`)**: clean multi-document packing without cross-document leakage
+- **Backbone**: 31 layers, `hidden_size=512`, `intermediate_size=1664`, 8 attention heads (`head_dim=64`), `max_position_embeddings=2048`
+- **Custom Primitives**: Layer-2 `HaidassNGram` (`210,938` bigrams + `23,437` trigrams -> `234,376 × 64` table), causal 3-tap depthwise QKV conv (`canon`), QK-Norm + partial RoPE (`0.5`), `head_gate`, first-layer `value_residual`, and `eos_resets_context=True`.
 
-## Verified Native Ascend C Benchmarks (`Ascend910_9382` / `dav-2201` · CANN `9.2.0-beta.2`)
+### 1.1 Native Ascend C Kernel & Training Benchmarks (`Ascend910_9382` / `dav-2201` · CANN `9.2.0-beta.2`)
 
-All kernels below are compiled natively with `ccec`/`bisheng` (`csrc/ascendc/haidass_kernels.cpp`) into `haidass_ascend_c.so` and live-verified on physical Atlas 800T A3 (`npu:0`, FP32 strict parity gates).
-
-### 1. Native Ascend C Kernel & Training Benchmarks ([PR #1 JSON](docs/ascendc_pr1_bench.json) · [PR #10 Trainable N-gram JSON](docs/ascendc_pr10_ngram_bwd.json) · [PR #19 53.2K Wide-Tile JSON](docs/ascendc_pr19_vector_fwd_bwd.json) · [PR #20 53.6K 6-Row Bwd JSON](docs/ascendc_pr20_bwd_accel.json) · [PR #21 55.9K Mid-Train & Transplant JSON](docs/ascendc_pr21_midtrain_transplant.json))
+All Track 1 kernels live in `csrc/haidass/` and compile via `bash scripts/build_ascendc.sh` into `haidass_ascend_c*.so`.
+Evidence: [Audit](docs/haidass/ASCEND_AUDIT.md) · [PR #1 JSON](docs/haidass/ascendc_pr1_bench.json) · [PR #10 Trainable N-gram](docs/haidass/ascendc_pr10_ngram_bwd.json) · [PR #19 Wide-Tile](docs/haidass/ascendc_pr19_vector_fwd_bwd.json) · [PR #20 6-Row Bwd](docs/haidass/ascendc_pr20_bwd_accel.json) · [PR #21 Mid-Train & Transplant](docs/haidass/ascendc_pr21_midtrain_transplant.json)
 
 | Kernel / Workload | Shape | PyTorch Eager | Native Ascend C (PR #11–#21) | Speedup / Savings | Parity Gate |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **`haidass_ngram_lookup_ascendc`** (binary search + gather) | `B=256`, `210.9K` bigrams + `23.4K` trigrams | `414.31 µs` | **`25.93 µs`** | **`15.98×`** | `max_abs_diff = 0.0` (bit-exact; odd-tail 1/3/17/257 `0.0`) |
+| **`haidass_ngram_lookup_ascendc`** (binary search + gather) | `B=256`, `210.9K` bigrams + `23.4K` trigrams | `414.31 µs` | **`25.93 µs`** | **`15.98×`** | `max_abs_diff = 0.0` (bit-exact) |
 | **`haidass_packed_qkv_post_ascendc`** (packed fwd micro) | `B=2, T=32` | `613.09 µs` | **`78.52 µs`** | **`7.81×`** | `max_abs_diff = 4.77e-7`, `v0_diff = 0.0` |
 | **`haidass_decode_qkv_post_ascendc`** (decode QKV micro) | `B=4, T=1` | `610.32 µs` | **`122.75 µs`** | **`4.97×`** | `max_abs_diff = 7.15e-7`, `v0_diff = 0.0` |
-| **`haidass_residual_rms_norm_train`** (62-call fwd+bwd) | `N=16,384, D=512` (PR #15) | `20.74 ms` | **`13.94 ms`** | **`1.487×` (`-32.8%`)** | `d_sum_cos = 1.0`, `d_w_cos = 1.0` (`0/20` stress fails) |
-| **Wide-Tile `head_gate` + 6-Row `packed_qkv_post` Bwd (PR #19–#20)** | `B=8, T=2048` (`31` layers, `micro=8`) | — | **`head_gate` `-49.9%` fwd · `packed_qkv` bwd `69.85 ms`** | **Step `323.87 ms`** | `global_grad_cos = 0.999882`, 20/20 exact |
+| **`haidass_residual_rms_norm_train`** (62-call fwd+bwd) | `N=16,384, D=512` (PR #15) | `20.74 ms` | **`13.94 ms`** | **`1.487×` (`-32.8%`)** | `d_sum_cos = 1.0`, `d_w_cos = 1.0` |
 | **PR #20 1-Die Trainable N-gram (`micro=4 / 8 / 16`, `T=2048`)** | `ce_chunk=2048` + fused `grad_clip` (`--use-ascendc --fused-adamw`) | `31,876` / `36,732` tok/s | **`44,161` / `50,806` / `53,597 tok/s`** | **`+38.5%` to `+68.1%` vs eager `m=4`** | `loss_diff = 9.33e-5`, `ngram_grad_cos = 0.999910` |
-| **PR #21 1-Die Mid-Training Scale (`micro=24 / 32`, `T=2048`)** | Trainable N-gram (`43.75` / `56.18 GiB` on 64 GiB die) | — (OOM) | **`54,977` / `55,881 tok/s`** | **`+75.3%` (`1.753×`) single-die vs eager `m=4`** | Projected `~894K tok/s` across 16 dies (`0` `507035`) |
-| **PR #21 Full-Token Causal LM + `transplant_ngram.py` (`micro=32`)** | All-token loss (`ce_chunk=1024`, `56.40 GiB`) + 234K table transplant | — | **`54,482 tok/s`** · lookup diff **`0.0`** | **10B mid-train in ~3.1h on 16 dies** | `global_grad_cos = 0.999912`, `344/344` finite |
-| **Live 6-Die HCCL DDP Production Benchmark (`T=2048`)** | Track A real SFT6/SFT7/SFT8 (`eager m=4` vs `ascendc m=8`) | `179,798 tok/s` (`17.80 GiB`) | **`252,514 tok/s`** (**`16.12 GiB`**) | **`1.404×` (`+40.4%`) · `-9.5%` HBM** | **203M+ tokens trained live @ `247–249K tok/s`, `95%` AICore!** |
+| **PR #21 1-Die Mid-Training Scale (`micro=24 / 32`, `T=2048`)** | Trainable N-gram (`43.75` / `56.18 GiB` on 64 GiB die) | — (OOM) | **`54,977` / `55,881 tok/s`** | **`+75.3%` (`1.753×`) vs eager `m=4`** | Live 16-die 40B WSD run sustained **`~869K tok/s`** |
+| **PR #21 Full-Token Causal LM + `transplant_ngram.py`** | All-token loss (`micro=32`, `ce_chunk=1024`) + 234K transplant | — | **`54,482 tok/s`** · lookup diff **`0.0`** | **40B mid-train in ~12.8h on 16 dies** | `global_grad_cos = 0.999912`, `344/344` finite |
+| **Live 6-Die HCCL DDP SFT Production (`T=2048`)** | `eager m=4` vs `ascendc m=8` | `179,798 tok/s` (`17.80 GiB`) | **`252,514 tok/s`** (**`16.12 GiB`**) | **`1.404×` (`+40.4%`) · `-9.5%` HBM** | 203M+ tokens trained live at `95%` AICore |
 
-### 2. End-to-End Single-Die `ACLGraph` + Native Ascend C Decode & Production GRPO Engine ([PR #8 Decode JSON](docs/ascendc_pr8_decode_bench.json) · [PR #12 GRPO JSON](docs/ascendc_pr12_grpo_engine.json) · [PR #13 Shared-Prefix Prefill JSON](docs/ascendc_pr13_shared_prefill.json) · [PR #14 Single-Graph Decode JSON](docs/ascendc_pr14_rollout_decode_opt.json))
+### 1.2 Single-Die `ACLGraph` + Native Ascend C Decode & GRPO Engine
 
-All modes match **32/32 exact greedy tokens** against official `modeling_haidass.py` (FP32 default `max_logit_diff = 5.05e-5` on `base` and `6.01e-5` on `v2-grpo-r5a-iter2`; Native BF16 with **fused KV-cache scatter + device-resident `step_pos` RoPE + fused `head_gate` (`0.0` diff) + fused `residual_rms_norm` + in-graph token scatter**). Production GRPO stack includes:
-- **`haidass_ascend/kernels/grpo_loss.py` (PR #12 / #13)**: Chunked fused GRPO LogProb + Schulman K3 KL + LUFFY teacher-gated loss (`chunk_size=1024` default: **`141.3K tok/s`**, **`-85.5%` peak HBM** `6.95 → 1.01 GiB` at `N=16,384`, **`0.0` loss diff** at `N=8,192`, `grad_cos = 1.0`; `chunk_size=256` saves **`-94.5%`** HBM).
-- **`haidass_ascend/infer/multi_die_rollout.py` + shared-prefix `G×` prefill + single-graph reuse (PR #12–#14)**: Runs FP32 prefill **once per unique prompt** (bit-exact `0.0` diff, `7.76×` prefill speedup `15.63 s → 2.01 s`), reuses ONE 128-aligned static ACLGraph across all batches (`0` recaptures), and checks EOS every 8 steps (`128 → 17` host syncs/batch). Live-verified on `v2-grpo-r7-iter3` (`128×8 = 1,024` completions): cold generation cut **`2.30×`** (`28.09 s → 12.21 s`, **`6,540 tok/s` e2e**); steady-state batches hit **`17.83 ms/step`**, **`8,707 tok/s` decode / `7,643 tok/s` e2e / `14,356 tok/s` executed on 1 die** (projected 6-die steady-state: **`45,860 tok/s` e2e**).
+Evidence: [PR #8 Decode](docs/haidass/ascendc_pr8_decode_bench.json) · [PR #12 GRPO](docs/haidass/ascendc_pr12_grpo_engine.json) · [PR #13 Shared Prefill](docs/haidass/ascendc_pr13_shared_prefill.json) · [PR #14 Single-Graph Decode](docs/haidass/ascendc_pr14_rollout_decode_opt.json)
+
+- **Exact parity**: All modes match **32/32 exact greedy tokens** against official `modeling_haidass.py` (`max_logit_diff = 5.05e-5` FP32).
+- **Fused GRPO Loss (`haidass_ascend/kernels/grpo_loss.py`)**: Chunked LogProb + Schulman K3 KL + teacher-gated loss (`chunk_size=1024`: **`141.3K tok/s`**, **`-85.5%` peak HBM** `6.95 → 1.01 GiB`, `0.0` loss diff, `grad_cos = 1.0`).
+- **Multi-Die Shared-Prefix Rollout (`haidass_ascend/infer/multi_die_rollout.py`)**: Runs FP32 prefill once per unique prompt (`7.76×` prefill speedup `15.63 s → 2.01 s`, `0.0` diff) and reuses one 128-aligned ACLGraph (`0` recaptures; `8,707 tok/s` decode / `7,643 tok/s` e2e on 1 die).
 
 | Mode & Batch Size (`cap=96`) | Greedy (`tok/s` · `ms/step`) | Stochastic GRPO (`tok/s` · `e2e`) | Speedup vs Eager Baseline (`2,074 tok/s`) |
 | :--- | :---: | :---: | :---: |
 | FP32 `B = 100` (strict `<1e-3`) | `3,858.3` · `25.92 ms` | `3,733.2` · `3,608 e2e` | `1.86×` |
-| FP32 `B = 256` (strict `<1e-3`) | `4,873.1` · `52.53 ms` | `4,729.9` · `4,596 e2e` | `2.35×` |
-| **Native BF16 PR #7 `B = 16`** | **`5,238.2`** · **`3.05 ms`** | **`4,460.0`** · `3,965 e2e` | **`2.53×`** (at 6.25× smaller batch!) |
-| **Native BF16 PR #7 `B = 100`** | **`17,404.9`** · **`5.75 ms`** | **`14,607.1`** · `13,227 e2e` | **`8.39×`** |
-| **Native BF16 PR #7 `B = 256`** | **`31,347.9`** · **`8.17 ms`** | **`25,537.1`** · `23,377 e2e` | **`15.11×`** |
-| **Native BF16 PR #7 `B = 512`** | **`41,547.9`** · **`12.32 ms`** | **`32,989.5`** · `30,189 e2e` | **`20.03×`** |
+| Native BF16 PR #7 `B = 100` | **`17,404.9`** · **`5.75 ms`** | **`14,607.1`** · `13,227 e2e` | **`8.39×`** |
+| Native BF16 PR #7 `B = 256` | **`31,347.9`** · **`8.17 ms`** | **`25,537.1`** · `23,377 e2e` | **`15.11×`** |
+| Native BF16 PR #7 `B = 512` | **`41,547.9`** · **`12.32 ms`** | **`32,989.5`** · `30,189 e2e` | **`20.03×`** |
 | **Native BF16 PR #8 `B = 1024`** | **`50,051.2`** · **`20.46 ms`** | **`38,406.3`** · `28,565 e2e` | **`24.13×`** |
 
-> **PR #8 Milestone**: Single-die Ascend 910 decode officially crossed **`50,051 tok/s` (`24.13×` over baseline, `throughput_target_met = true`)** with exact 32/32 greedy parity (`>800,000 tok/s` projected across a 16-die Atlas 800T A3!), while native BF16 packed training cut single-die peak HBM by **`-36.4%` (`-12.29 GiB` saved at `micro=8`)** at `+26.1%` higher training throughput.
+---
 
-## Reference Baselines (Atlas 800T A3 · Ascend 910)
+## Track 2: Teacher LLM (`Qwen3.8-27B` / GDN) `vllm-ascend` Serving & Ascend C Optimization
 
-| Workload | Implementation | Dies | Throughput | AICore / Parity |
-| :--- | :--- | :---: | :---: | :--- |
-| **Packed SFT Training (BF16, seq=2048)** | TND `npu_fusion_attention` + `npu_rms_norm` + `npu_swiglu` + HCCL DDP | 8 | **267,315 tok/s** | 82.1% AICore, `grad_cos = 0.999938` |
-| **Packed SFT Training (BF16, seq=2048)** | Same (16-die HCCL DDP, 96.9% scaling efficiency) | 16 | **517,795 tok/s** | 81.0% AICore, 18.1 GiB peak HBM/die |
-| **Batched KV-Cache Decode (batch=100, cap=96)** | Eager `torch_npu` KV-cache + 2-tap `canon` state + incremental N-gram | 1 | **2,074 tok/s** | 32/32 exact greedy parity (`max_diff = 3.8e-5`) |
-| **Multi-Die GRPO Stochastic Rollout (G=8)** | 8-die parallel batched decode (`fast_gen_npu`) | 8 | **8,790 tok/s** | 16,384 completions / ~2 min |
+Built to remove the synthetic-data throughput bottleneck of our `Qwen3.8-27B` (hybrid Gated DeltaNet + full attention) teacher fleet on `vLLM 0.22.1` / `vllm-ascend 0.22.1rc1` / CANN `9.0.0`.
 
-## Quick Build & Verify (inside CANN 9.2 container)
+Evidence: [Phase 1b Audit](docs/teacher/TEACHER_OPT_AUDIT.md) · [CANN ABI Check](docs/teacher/CANN_ABI_CHECK.md) · [Phase 2 Verified Report](docs/teacher/PHASE2_BENCH_REPORT.md) · [Live 16×TP1 Production Report](docs/teacher/LIVE_16XTP1_PRODUCTION.md) · [GDN Patch Plan](docs/teacher/gdn_patch_plan.md) · [Metrics JSON](docs/teacher/phase2_metrics.json) · [NPU Profile JSON](docs/teacher/profile_analysis.json) · [GDN Summary JSON](docs/teacher/gdn_verified_summary.json)
+
+### 2.1 Serving Optimization Results (`Qwen3.8-27B`, Atlas 800T A3)
+
+| Configuration | Workload Scope | Per-Replica `tok/s` | Per-Die `tok/s` | 16-Die Total `tok/s` | Speedup vs Baseline | Parity / Quality Gate |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **Previous Prod (`8×TP2 BF16 Eager`)** | Live 15-min prod (`772.55` wall) | `99.93` active / `96.57` wall | `48.28` wall | **`772.55` (measured)** | `1.00×` | Reference (`43.84%` AICore) |
+| **`baseline_static` BF16 TP2 Eager** | Isolated 160-req bench (median of 3) | `109.75` | `54.88` | `878.00` (proj.) | `1.00×` | `160/160` exact reference |
+| **`FULL_DECODE_ONLY` ACLGraph (BF16 TP2)** | Isolated bench / `teacher_fast.py` smoke | `146.42` / `155.09` | `73.21` / `77.55` | `1,171.4` / `1,240.7` (proj.) | `1.33×` / `1.61×` | `137/160` exact (`96.69%` pos.); launch `-78.2%` |
+| **`W8A8 TP2` + `FULL_DECODE_ONLY` ACLGraph** | Isolated bench / `teacher_fast.py` smoke | `183.10` / `179.38` | `91.55` / `89.69` | `1,464.8` / `1,435.0` (proj.) | `1.67×` / `1.86×` | `16/16` natural ZH, `0/16` garble; best p50/p95 (`17.9/20.2 s`) |
+| **`W8A8 TP1` + `FULL_DECODE_ONLY` ACLGraph** | Isolated warm median / `teacher_fast.py` smoke | `115.21` / `116.21` | `115.21` / `116.21` | `1,843.3` / `1,859.3` (proj.) | `2.10×` / `2.41×` | `16/16` natural ZH, `0/16` garble; `0%` HCCL AllReduce |
+| **LIVE PROD (`16×TP1 W8A8` `teacher_fast.py`)** | **Live 15-min prod (`54,216` reqs, `1.98M` tok)** | **`137.36` wall** | **`137.36` wall** | **`2,197.74` (measured)** | **`2.845×` live wall** | **`97.8%` mean AICore across all 16 dies** |
+
+Key architectural finding from real NPU profiling (`docs/teacher/profile_analysis.json` & `docs/teacher/host_profile_comparison.json`):
+- `FULL_DECODE_ONLY` ACLGraph cuts host `launch` calls by **`78.16%`** (`56,656 → 12,372`) and `aclrtSynchronizeStream` time from **`941.2 ms → 1.29 ms`**.
+- Under TP2, cross-die `allreduceAicpuKernel` consumed **`28.95%`** of BF16 eager device time and dominated graph execution; moving `Qwen3.8-27B-w8a8` to **`TP=1`** eliminates `allreduceAicpuKernel` completely and lets `AsyncLLM` overlap concurrent `.req` batches across 16 independent replicas.
+
+### 2.2 Experimental Ascend C GDN Kernel & Rejected Overlays (Honest Audit)
+
+The native Ascend C `gdn_decode_prepare` kernel (`csrc/teacher_gdn/`, fusing QKV split/rearrange + L2 norm + GDN gating) compiles cleanly on both CANN 9.0.0 (`dav-2201` / `dav-c310-vec`) and CANN 9.2.0-beta.2, and achieves **`14.11×–16.18×`** BF16 (`424.76 → 30.10 µs` at `B=1`) and **`16.30×–19.43×`** FP32 (`447.41 → 27.45 µs` at `B=1`) standalone micro-benchmark speedups (`docs/teacher/gdn_verified_summary.json`).
+
+**Not promoted to production serving** for two strictly verified reasons:
+1. **Strict numerical gate**: Q/K L2 normalization reached `max_abs_diff = 0.001953` (BF16, 1 ULP, above the strict `< 1e-3` gate) and `0.001129` (FP32, above `< 1e-5`); value, sequence lengths, and beta were exact (`0.0`).
+2. **End-to-end eager impact**: Plugging the fused prepare op into eager `vllm-ascend` measured `109.68 vs 111.22 tok/s` (`-1.38%`, `126/160` exact), and the host-sync tuple overlay measured `107.21 vs 109.75 tok/s` (`-2.32%`, `160/160` exact). Both are retained strictly as documented negative/experimental engineering evidence rather than deployed overlays.
+
+---
+
+## Quickstart
+
+### Track 1: Build & Verify Haidass 2.0 Ascend C Kernels (CANN 9.2 container)
 
 ```bash
 bash scripts/build_ascendc.sh
-python3 haidass_ascend/infer/ascendc_engine.py --mode bench --output docs/ascendc_pr1_bench.json
-python3 haidass_ascend/bench/bench_train_kernel.py --output docs/ascendc_pr2_train_bench.json
+python3 -m haidass_ascend.bench.bench_ascendc --device npu:0 --checkpoint /path/to/haidass-base
+python3 -m haidass_ascend.bench.bench_train_kernel --device npu:0
 ```
 
-## Optimization Roadmap
+### Track 2: Launch `16×TP1 W8A8` Teacher Replica (`vllm-ascend` container)
 
-1. **Inference / Rollout Acceleration (`haidass_ascend/infer/`)**
-   - Static KV-cache + `torch.npu.NPUGraph` / ACLGraph decode capture
-   - Ascend fused decode attention (`npu_fused_infer_attention_score` / `npu_incre_flash_attention`)
-   - Native Ascend C kernels for `canon(2-tap) + QK-Norm + Partial-RoPE + value residual` and `head_gate + o_proj`
-   - Device-resident incremental N-gram lookup without host sync
-   - **Target**: **5,000–10,000+ tok/s per die** (directly accelerating GRPO rollouts & evaluation by 3×–5×)
-2. **Single-Node Multi-NPU Training Acceleration (`haidass_ascend/train/`)**
-   - Native Ascend C packed `canon` conv + boundary mask + `QK-Norm + Partial-RoPE + value residual` forward and backward
-   - Fused chunked/vector cross-entropy & GRPO logprob/KL kernel (reducing peak memory and launch overhead)
-   - `npu_fusion_attention_v3` / ACLGraph / micro-batch & HCCL communication overlap tuning
-   - **Target**: **650K–800K+ tok/s on 16 dies** and 2×–3× faster GRPO policy updates
-3. **Strict Parity & Benchmarking (`haidass_ascend/bench/`)**
-   - Automated numerical parity gates against official `modeling_haidass.py` reference (`max_logit_diff`, `grad_cosine`, exact greedy token match)
-   - Reproducible 1-die / 8-die / 16-die throughput + `npu-smi` AICore + HBM profiler
+```bash
+MODEL=/path/to/Qwen3.8-27B-w8a8 \
+TP=1 \
+DEVICES=0 \
+QUANTIZATION=ascend \
+GRAPH_MODE=FULL_DECODE_ONLY \
+CAPTURE_SIZES=1,2,4,8,16,32,64,96 \
+LANGUAGE_MODEL_ONLY=1 \
+HCCL_OP_EXPANSION_MODE=AIV \
+QUEUE_ROOT=/tmp/teacher_queue_0 \
+  bash scripts/serve_teacher_fast.sh
+```
 
-## Directory Layout
+### Track 2 (Experimental): Build & Micro-Benchmark Ascend C GDN Kernel
 
-```text
-Haidass2.0-Ascend/
-├── csrc/ascendc/ # dav-2201 Ascend C kernels, stream launchers, PyBind extension
-├── haidass_ascend/
-│   ├── train/      # Multi-NPU HCCL DDP, TND packing, GRPO training kernels
-│   ├── infer/      # Batched KV-cache, ACLGraph decode, multi-die rollout
-│   ├── kernels/    # Native Ascend C tensor adapters and torch_npu fused ops
-│   └── bench/      # Parity verification and throughput/AICore harnesses
-├── docs/           # Architecture notes, kernel profiling, benchmark tables
-└── scripts/        # Container & torchrun launch scripts for Atlas 800T A3
+```bash
+bash scripts/build_teacher_gdn.sh
+python3 teacher_ascend/bench/test_gdn_decode_prepare.py --output /tmp/gdn_standalone.json
 ```

@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 *.so
 *.o
+*.a
 *.bin
 *.safetensors
 *.pt
@@ -9,6 +10,16 @@ __pycache__/
 *.npz
 *.jsonl
 *.jsonl.gz
+*.log
+*.req
+*.out
+*.partial
+build/
+results/
+runtime/
+traces/
+source_snapshot/
+extra-info/
 kernel_meta*/
 .cache/
 logs/

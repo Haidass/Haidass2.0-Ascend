@@ -311,7 +311,7 @@ def main():
         default=None,
     )
     parser.add_argument("--profile-batches", type=int, nargs="+", default=[])
-    parser.add_argument("--report", default="docs/ascendc_pr6_kvfusion_bench.json")
+    parser.add_argument("--report", default="docs/haidass/ascendc_pr6_kvfusion_bench.json")
     args = parser.parse_args()
 
     import torch_npu  # noqa: F401

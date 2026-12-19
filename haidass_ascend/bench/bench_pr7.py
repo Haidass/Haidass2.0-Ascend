@@ -70,7 +70,7 @@ def main():
     parser.add_argument("--cap", type=int, default=96)
     parser.add_argument("--warmups", type=int, default=1)
     parser.add_argument("--seed", type=int, default=20261216)
-    parser.add_argument("--report", default="docs/ascendc_pr7_decode_bench.json")
+    parser.add_argument("--report", default="docs/haidass/ascendc_pr7_decode_bench.json")
     parser.add_argument("--profile-batches", type=int, nargs="+", default=[])
     args = parser.parse_args()
 

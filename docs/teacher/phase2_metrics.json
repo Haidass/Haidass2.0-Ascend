@@ -1,0 +1,1226 @@
+{
+  "root": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2",
+  "modes": {
+    "baseline_static": {
+      "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/baseline_static_n160/result.json",
+      "metrics": {
+        "transport": "single_LLM_generate",
+        "requests": 160,
+        "output_tokens": 3840,
+        "elapsed_s": 36.222858300898224,
+        "output_tok_s": 106.01040834772498,
+        "batch_latency_s": 36.222858300898224,
+        "mean_output_tokens_per_request": 24.0,
+        "profiler": "/work/teacher_opt/results/phase2/baseline_static_n160/traces"
+      },
+      "engine_graph_mode": null,
+      "reported_parity": {
+        "reference": "/work/teacher_opt/results/phase2/parity_bf16.json",
+        "status": "written"
+      },
+      "calculated_parity": {
+        "compared": 160,
+        "baseline_records": 160,
+        "actual_records": 160,
+        "exact_requests": 160,
+        "exact_request_pct": 100.0,
+        "position_agreement_pct": 100.0,
+        "kind": "token_ids"
+      }
+    },
+    "opt_aclgraph_static": {
+      "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/opt_aclgraph_static_n160/result.json",
+      "metrics": {
+        "transport": "single_LLM_generate",
+        "requests": 160,
+        "output_tokens": 3840,
+        "elapsed_s": 29.970384320011362,
+        "output_tok_s": 128.12648509935906,
+        "batch_latency_s": 29.970384320011362,
+        "request_latency_count": 160,
+        "request_latency_mean_s": 22.636045564353843,
+        "request_latency_p50_s": 22.824572140001692,
+        "request_latency_p95_s": 28.688356151920736,
+        "ttft_p50_s": 9.78695034980774,
+        "ttft_p95_s": 22.61746671199797,
+        "mean_output_tokens_per_request": 24.0,
+        "profiler": "/work/teacher_opt/results/phase2/opt_aclgraph_static_n160/traces"
+      },
+      "engine_graph_mode": "PIECEWISE",
+      "reported_parity": {
+        "reference": "/work/teacher_opt/results/phase2/parity_bf16.json",
+        "compared": 160,
+        "exact": false,
+        "mismatches": [
+          {
+            "index": 31,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 32,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 66,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 80,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 88,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 89,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 95,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 106,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 112,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 113,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 120,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 122,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 128,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 129,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 130,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 131,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 135,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 136,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 138,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 143,
+            "equal": false,
+            "kind": "token_ids"
+          }
+        ],
+        "note": "W8A8 parity is diagnostic because quantized kernels need not reproduce BF16 tokens."
+      },
+      "calculated_parity": {
+        "compared": 160,
+        "baseline_records": 160,
+        "actual_records": 160,
+        "exact_requests": 137,
+        "exact_request_pct": 85.625,
+        "position_agreement_pct": 96.69270833333333,
+        "kind": "token_ids"
+      }
+    },
+    "opt_aclgraph_static_FULL_DECODE_ONLY": {
+      "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/opt_aclgraph_static_n160/result.full_decode_only.json",
+      "metrics": {
+        "transport": "single_LLM_generate",
+        "requests": 160,
+        "output_tokens": 3840,
+        "elapsed_s": 26.22586925199721,
+        "output_tok_s": 146.42031358817852,
+        "batch_latency_s": 26.22586925199721,
+        "request_latency_count": 160,
+        "request_latency_mean_s": 21.09386159121568,
+        "request_latency_p50_s": 22.17662100098096,
+        "request_latency_p95_s": 25.69804952208651,
+        "ttft_p50_s": 8.936641812324524,
+        "ttft_p95_s": 21.416543602943403,
+        "mean_output_tokens_per_request": 24.0,
+        "profiler": "/work/teacher_opt/results/phase2/opt_aclgraph_static_n160/traces"
+      },
+      "engine_graph_mode": "FULL_DECODE_ONLY",
+      "reported_parity": {
+        "reference": "/work/teacher_opt/results/phase2/parity_bf16.json",
+        "compared": 160,
+        "exact": false,
+        "mismatches": [
+          {
+            "index": 31,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 32,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 66,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 80,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 88,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 89,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 95,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 106,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 112,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 113,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 120,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 122,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 128,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 129,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 130,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 131,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 135,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 136,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 138,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 143,
+            "equal": false,
+            "kind": "token_ids"
+          }
+        ],
+        "note": "W8A8 parity is diagnostic because quantized kernels need not reproduce BF16 tokens."
+      },
+      "calculated_parity": {
+        "compared": 160,
+        "baseline_records": 160,
+        "actual_records": 160,
+        "exact_requests": 137,
+        "exact_request_pct": 85.625,
+        "position_agreement_pct": 96.69270833333333,
+        "kind": "token_ids"
+      }
+    },
+    "opt_aclgraph_static_FULL_no_prefix": {
+      "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/opt_aclgraph_static_n160/result.full_no_prefix.json",
+      "metrics": {
+        "transport": "single_LLM_generate",
+        "requests": 160,
+        "output_tokens": 3840,
+        "elapsed_s": 24.036635232972912,
+        "output_tok_s": 159.75613736203704,
+        "batch_latency_s": 24.036635232972912,
+        "request_latency_count": 160,
+        "request_latency_mean_s": 19.332403618140233,
+        "request_latency_p50_s": 20.630195680074394,
+        "request_latency_p95_s": 23.23525252425461,
+        "ttft_p50_s": 9.157031178474426,
+        "ttft_p95_s": 20.23685855865477,
+        "mean_output_tokens_per_request": 24.0,
+        "profiler": null
+      },
+      "engine_graph_mode": "FULL_DECODE_ONLY",
+      "reported_parity": {
+        "reference": "/work/teacher_opt/results/phase2/parity_bf16.json",
+        "compared": 160,
+        "exact": false,
+        "mismatches": [
+          {
+            "index": 31,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 32,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 66,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 80,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 88,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 89,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 95,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 106,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 112,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 113,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 120,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 122,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 128,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 129,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 130,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 131,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 135,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 136,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 138,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 143,
+            "equal": false,
+            "kind": "token_ids"
+          }
+        ],
+        "note": "W8A8 parity is diagnostic because quantized kernels need not reproduce BF16 tokens."
+      },
+      "calculated_parity": {
+        "compared": 160,
+        "baseline_records": 160,
+        "actual_records": 160,
+        "exact_requests": 137,
+        "exact_request_pct": 85.625,
+        "position_agreement_pct": 96.69270833333333,
+        "kind": "token_ids"
+      }
+    },
+    "opt_async_http_c64": {
+      "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/opt_async_http_n64/result.json",
+      "metrics": {
+        "transport": "vllm_serve_async_chat_completions",
+        "requests": 160,
+        "in_flight": 64,
+        "output_tokens": 3840,
+        "elapsed_s": 41.45952572103124,
+        "output_tok_s": 92.62045171086163,
+        "request_latency_mean_s": 15.643944658789405,
+        "request_latency_p50_s": 16.560840022517368,
+        "request_latency_p95_s": 22.346018206852023,
+        "server_command": [
+          "/usr/local/python3.12.13/bin/vllm",
+          "serve",
+          "/mnt/data1/mzy/models/Qwen3.8-27B",
+          "--served-model-name",
+          "teacher",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "18080",
+          "--tensor-parallel-size",
+          "2",
+          "--max-model-len",
+          "4096",
+          "--max-num-seqs",
+          "96",
+          "--max-num-batched-tokens",
+          "4096",
+          "--dtype",
+          "bfloat16",
+          "--gpu-memory-utilization",
+          "0.82",
+          "--seed",
+          "6400",
+          "--distributed-executor-backend",
+          "mp",
+          "--safetensors-load-strategy",
+          "eager",
+          "--limit-mm-per-prompt",
+          "{\"image\": 0, \"video\": 0}",
+          "--mamba-cache-mode",
+          "align",
+          "--compilation-config",
+          "{\"cudagraph_mode\": \"FULL_DECODE_ONLY\", \"cudagraph_capture_sizes\": [1, 2, 4, 8, 16, 32, 64, 96]}",
+          "--cudagraph-metrics",
+          "--enable-prefix-caching",
+          "--language-model-only"
+        ],
+        "server_log": "/work/teacher_opt/results/phase2/opt_async_http_n64/server.log",
+        "profiler": null
+      },
+      "engine_graph_mode": "FULL_DECODE_ONLY",
+      "reported_parity": {
+        "reference": "/work/teacher_opt/results/phase2/parity_bf16.json",
+        "compared": 160,
+        "exact": false,
+        "mismatches": [
+          {
+            "index": 7,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 9,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 23,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 26,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 31,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 33,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 34,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 36,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 40,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 51,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 55,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 56,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 57,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 61,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 66,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 68,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 71,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 72,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 74,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 80,
+            "equal": false,
+            "kind": "text"
+          }
+        ],
+        "note": "W8A8 parity is diagnostic because quantized kernels need not reproduce BF16 tokens."
+      },
+      "calculated_parity": {
+        "compared": 160,
+        "baseline_records": 160,
+        "actual_records": 160,
+        "exact_requests": 124,
+        "exact_request_pct": 77.5,
+        "position_agreement_pct": 77.5,
+        "kind": "text"
+      }
+    },
+    "opt_async_http_c96": {
+      "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/opt_async_http_n96/result.json",
+      "metrics": {
+        "transport": "vllm_serve_async_chat_completions",
+        "requests": 160,
+        "in_flight": 96,
+        "output_tokens": 3840,
+        "elapsed_s": 56.092572169029154,
+        "output_tok_s": 68.4582619678869,
+        "request_latency_mean_s": 32.26563390768642,
+        "request_latency_p50_s": 35.63250265701208,
+        "request_latency_p95_s": 53.271499551221495,
+        "server_command": [
+          "/usr/local/python3.12.13/bin/vllm",
+          "serve",
+          "/mnt/data1/mzy/models/Qwen3.8-27B",
+          "--served-model-name",
+          "teacher",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "18080",
+          "--tensor-parallel-size",
+          "2",
+          "--max-model-len",
+          "4096",
+          "--max-num-seqs",
+          "96",
+          "--max-num-batched-tokens",
+          "4096",
+          "--dtype",
+          "bfloat16",
+          "--gpu-memory-utilization",
+          "0.82",
+          "--seed",
+          "6400",
+          "--distributed-executor-backend",
+          "mp",
+          "--safetensors-load-strategy",
+          "eager",
+          "--limit-mm-per-prompt",
+          "{\"image\": 0, \"video\": 0}",
+          "--mamba-cache-mode",
+          "align",
+          "--compilation-config",
+          "{\"cudagraph_mode\": \"FULL_DECODE_ONLY\", \"cudagraph_capture_sizes\": [1, 2, 4, 8, 16, 32, 64, 96]}",
+          "--cudagraph-metrics",
+          "--enable-prefix-caching",
+          "--language-model-only"
+        ],
+        "server_log": "/work/teacher_opt/results/phase2/opt_async_http_n96/server.log",
+        "profiler": null
+      },
+      "engine_graph_mode": "FULL_DECODE_ONLY",
+      "reported_parity": {
+        "reference": "/work/teacher_opt/results/phase2/parity_bf16.json",
+        "compared": 160,
+        "exact": false,
+        "mismatches": [
+          {
+            "index": 0,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 7,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 9,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 15,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 21,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 22,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 23,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 26,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 31,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 33,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 35,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 36,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 42,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 43,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 44,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 47,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 51,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 55,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 57,
+            "equal": false,
+            "kind": "text"
+          },
+          {
+            "index": 58,
+            "equal": false,
+            "kind": "text"
+          }
+        ],
+        "note": "W8A8 parity is diagnostic because quantized kernels need not reproduce BF16 tokens."
+      },
+      "calculated_parity": {
+        "compared": 160,
+        "baseline_records": 160,
+        "actual_records": 160,
+        "exact_requests": 113,
+        "exact_request_pct": 70.625,
+        "position_agreement_pct": 70.625,
+        "kind": "text"
+      }
+    },
+    "opt_w8a8_tp1": {
+      "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/opt_w8a8_tp1_n160/result.json",
+      "metrics": {
+        "transport": "single_LLM_generate",
+        "requests": 160,
+        "output_tokens": 3840,
+        "elapsed_s": 64.34473062399775,
+        "output_tok_s": 59.6785465221584,
+        "batch_latency_s": 64.34473062399775,
+        "request_latency_count": 160,
+        "request_latency_mean_s": 47.20907548878167,
+        "request_latency_p50_s": 50.1905440800474,
+        "request_latency_p95_s": 59.26671254300163,
+        "ttft_p50_s": 37.802358865737915,
+        "ttft_p95_s": 57.26185599565506,
+        "mean_output_tokens_per_request": 24.0,
+        "profiler": null
+      },
+      "engine_graph_mode": "FULL_DECODE_ONLY",
+      "reported_parity": {
+        "reference": "/work/teacher_opt/results/phase2/parity_bf16.json",
+        "compared": 160,
+        "exact": false,
+        "mismatches": [
+          {
+            "index": 0,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 1,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 2,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 3,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 4,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 5,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 7,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 9,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 10,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 11,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 13,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 14,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 15,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 16,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 17,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 18,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 19,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 20,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 21,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 23,
+            "equal": false,
+            "kind": "token_ids"
+          }
+        ],
+        "note": "W8A8 parity is diagnostic because quantized kernels need not reproduce BF16 tokens."
+      },
+      "calculated_parity": {
+        "compared": 160,
+        "baseline_records": 160,
+        "actual_records": 160,
+        "exact_requests": 18,
+        "exact_request_pct": 11.25,
+        "position_agreement_pct": 44.739583333333336,
+        "kind": "token_ids"
+      }
+    },
+    "opt_w8a8_tp2": {
+      "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/opt_w8a8_tp2_n160/result.json",
+      "metrics": {
+        "transport": "single_LLM_generate",
+        "requests": 160,
+        "output_tokens": 3840,
+        "elapsed_s": 20.971995751024224,
+        "output_tok_s": 183.10131499108581,
+        "batch_latency_s": 20.971995751024224,
+        "request_latency_count": 160,
+        "request_latency_mean_s": 16.785277885548567,
+        "request_latency_p50_s": 17.866789894062094,
+        "request_latency_p95_s": 20.23119884858606,
+        "ttft_p50_s": 7.701378107070923,
+        "ttft_p95_s": 17.517935931682572,
+        "mean_output_tokens_per_request": 24.0,
+        "profiler": null
+      },
+      "engine_graph_mode": "FULL_DECODE_ONLY",
+      "reported_parity": {
+        "reference": "/work/teacher_opt/results/phase2/parity_bf16.json",
+        "compared": 160,
+        "exact": false,
+        "mismatches": [
+          {
+            "index": 1,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 2,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 4,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 5,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 7,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 8,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 9,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 10,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 11,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 12,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 13,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 14,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 15,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 16,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 18,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 19,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 20,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 21,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 23,
+            "equal": false,
+            "kind": "token_ids"
+          },
+          {
+            "index": 26,
+            "equal": false,
+            "kind": "token_ids"
+          }
+        ],
+        "note": "W8A8 parity is diagnostic because quantized kernels need not reproduce BF16 tokens."
+      },
+      "calculated_parity": {
+        "compared": 160,
+        "baseline_records": 160,
+        "actual_records": 160,
+        "exact_requests": 18,
+        "exact_request_pct": 11.25,
+        "position_agreement_pct": 43.90625,
+        "kind": "token_ids"
+      }
+    },
+    "host_sync_unpatched": {
+      "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/host_sync_unpatched/baseline_static_n160/result.json",
+      "metrics": {
+        "transport": "single_LLM_generate",
+        "requests": 160,
+        "output_tokens": 3840,
+        "elapsed_s": 34.52682078501675,
+        "output_tok_s": 111.21788547836427,
+        "batch_latency_s": 34.52682078501675,
+        "request_latency_count": 0,
+        "request_latency_mean_s": null,
+        "request_latency_p50_s": null,
+        "request_latency_p95_s": null,
+        "ttft_p50_s": null,
+        "ttft_p95_s": null,
+        "mean_output_tokens_per_request": 24.0,
+        "profiler": null
+      },
+      "engine_graph_mode": null,
+      "reported_parity": {
+        "reference": "/work/teacher_opt/results/phase2/host_sync_unpatched/parity.json",
+        "status": "written"
+      },
+      "calculated_parity": {
+        "compared": 160,
+        "baseline_records": 160,
+        "actual_records": 160,
+        "exact_requests": 160,
+        "exact_request_pct": 100.0,
+        "position_agreement_pct": 100.0,
+        "kind": "token_ids"
+      }
+    },
+    "host_sync_patched": {
+      "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/host_sync_patched/baseline_static_n160/result.json",
+      "metrics": {
+        "transport": "single_LLM_generate",
+        "requests": 160,
+        "output_tokens": 3840,
+        "elapsed_s": 41.7319818980759,
+        "output_tok_s": 92.01575926536687,
+        "batch_latency_s": 41.7319818980759,
+        "request_latency_count": 0,
+        "request_latency_mean_s": null,
+        "request_latency_p50_s": null,
+        "request_latency_p95_s": null,
+        "ttft_p50_s": null,
+        "ttft_p95_s": null,
+        "mean_output_tokens_per_request": 24.0,
+        "profiler": null
+      },
+      "engine_graph_mode": null,
+      "reported_parity": {
+        "reference": "/work/teacher_opt/results/phase2/host_sync_patched/parity.json",
+        "status": "written"
+      },
+      "calculated_parity": {
+        "compared": 160,
+        "baseline_records": 160,
+        "actual_records": 160,
+        "exact_requests": 117,
+        "exact_request_pct": 73.125,
+        "position_agreement_pct": 87.34375,
+        "kind": "token_ids"
+      }
+    },
+    "final_eager_metrics": {
+      "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/final_eager_metrics/baseline_static_n160/result.json",
+      "metrics": {
+        "transport": "single_LLM_generate",
+        "requests": 160,
+        "output_tokens": 3840,
+        "elapsed_s": 34.98860959301237,
+        "output_tok_s": 109.7500027771007,
+        "batch_latency_s": 34.98860959301237,
+        "request_latency_count": 160,
+        "request_latency_mean_s": 25.47219442345231,
+        "request_latency_p50_s": 24.204407655983232,
+        "request_latency_p95_s": 33.93022298963041,
+        "ttft_p50_s": 9.480749487876892,
+        "ttft_p95_s": 23.769238543510422,
+        "mean_output_tokens_per_request": 24.0,
+        "profiler": null
+      },
+      "engine_graph_mode": null,
+      "reported_parity": {
+        "reference": "/work/teacher_opt/results/phase2/final_eager_metrics/parity.json",
+        "status": "written"
+      },
+      "calculated_parity": {
+        "compared": 160,
+        "baseline_records": 160,
+        "actual_records": 160,
+        "exact_requests": 160,
+        "exact_request_pct": 100.0,
+        "position_agreement_pct": 100.0,
+        "kind": "token_ids"
+      }
+    },
+    "host_sync_cached": {
+      "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/host_sync_cached/baseline_static_n160/result.json",
+      "metrics": {
+        "transport": "single_LLM_generate",
+        "requests": 160,
+        "output_tokens": 3840,
+        "elapsed_s": 35.818289538961835,
+        "output_tok_s": 107.20779940714331,
+        "batch_latency_s": 35.818289538961835,
+        "request_latency_count": 160,
+        "request_latency_mean_s": 26.131513603643544,
+        "request_latency_p50_s": 24.867569827008992,
+        "request_latency_p95_s": 34.64334575032115,
+        "ttft_p50_s": 9.684771060943604,
+        "ttft_p95_s": 24.49509041309355,
+        "mean_output_tokens_per_request": 24.0,
+        "profiler": null
+      },
+      "engine_graph_mode": null,
+      "reported_parity": {
+        "reference": "/work/teacher_opt/results/phase2/host_sync_cached/parity.json",
+        "status": "written"
+      },
+      "calculated_parity": {
+        "compared": 160,
+        "baseline_records": 160,
+        "actual_records": 160,
+        "exact_requests": 160,
+        "exact_request_pct": 100.0,
+        "position_agreement_pct": 100.0,
+        "kind": "token_ids"
+      }
+    },
+    "gdn_fused": {
+      "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/gdn_fused/baseline_static_n160/result.json",
+      "metrics": {
+        "transport": "single_LLM_generate",
+        "requests": 160,
+        "output_tokens": 3840,
+        "elapsed_s": 35.00988682103343,
+        "output_tok_s": 109.68330230913467,
+        "batch_latency_s": 35.00988682103343,
+        "request_latency_count": 0,
+        "request_latency_mean_s": null,
+        "request_latency_p50_s": null,
+        "request_latency_p95_s": null,
+        "ttft_p50_s": null,
+        "ttft_p95_s": null,
+        "mean_output_tokens_per_request": 24.0,
+        "profiler": null
+      },
+      "engine_graph_mode": null,
+      "reported_parity": {
+        "reference": "/work/teacher_opt/results/phase2/gdn_fused/parity.json",
+        "status": "written"
+      },
+      "calculated_parity": {
+        "compared": 160,
+        "baseline_records": 160,
+        "actual_records": 160,
+        "exact_requests": 126,
+        "exact_request_pct": 78.75,
+        "position_agreement_pct": 93.56770833333333,
+        "kind": "token_ids"
+      }
+    }
+  }
+}

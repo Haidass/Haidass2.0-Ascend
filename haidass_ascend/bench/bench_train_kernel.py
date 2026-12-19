@@ -240,7 +240,7 @@ def main():
     parser.add_argument("--iterations", type=int, default=2)
     parser.add_argument("--eps", type=float, default=1e-6)
     parser.add_argument("--parity-only", action="store_true")
-    parser.add_argument("--report", default="docs/ascendc_pr2_train_bench.json")
+    parser.add_argument("--report", default="docs/haidass/ascendc_pr2_train_bench.json")
     args = parser.parse_args()
 
     import torch_npu  # noqa: F401

@@ -313,7 +313,7 @@ def main():
     parser.add_argument("--kernel-only", action="store_true")
     parser.add_argument("--e2e-only", action="store_true")
     parser.add_argument("--no-graph", action="store_true")
-    parser.add_argument("--report", default="docs/ascendc_pr1_bench.json")
+    parser.add_argument("--report", default="docs/haidass/ascendc_pr1_bench.json")
     args = parser.parse_args()
 
     import torch_npu  # noqa: F401

@@ -1,0 +1,295 @@
+{
+  "bf16": {
+    "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/teacher_fast_smoke_20261219_102409/summary.json",
+    "wall_output_tok_s": 155.09238108708158,
+    "total_requests": 320,
+    "total_output_tokens": 7680,
+    "total_wall_seconds": 49.51887350087054,
+    "batches": [
+      {
+        "request_file": "factory-smoke1.req",
+        "output_file": "factory-smoke1.out",
+        "requests": 160,
+        "output_tokens": 3840,
+        "wall_seconds": 25.535060680937022,
+        "wall_output_tok_s": 150.3814714983904,
+        "active_seconds": 25.34634884807747,
+        "active_output_tok_s": 151.50111059452516
+      },
+      {
+        "request_file": "factory-smoke2.req",
+        "output_file": "factory-smoke2.out",
+        "requests": 160,
+        "output_tokens": 3840,
+        "wall_seconds": 23.98381281993352,
+        "wall_output_tok_s": 160.1079873675667,
+        "active_seconds": 23.874727832037024,
+        "active_output_tok_s": 160.83952985831235
+      }
+    ],
+    "schema_compatible": true,
+    "status": "completed"
+  },
+  "w8a8_tp2": {
+    "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/teacher_fast_w8a8_tp2_final.result.json",
+    "wall_output_tok_s": 179.37602546408635,
+    "total_requests": 320,
+    "total_output_tokens": 7680,
+    "total_wall_seconds": 42.815086242044345,
+    "batches": [
+      {
+        "request_file": "factory-smoke1.req",
+        "output_file": "factory-smoke1.out",
+        "requests": 160,
+        "output_tokens": 3840,
+        "wall_seconds": 21.582422111998312,
+        "wall_output_tok_s": 177.9225695833847,
+        "active_seconds": 21.426612421055324,
+        "active_output_tok_s": 179.21638402468795,
+        "parity": {
+          "kind": "token_ids",
+          "compared": 160,
+          "exact": false,
+          "exact_requests": 18,
+          "exact_request_pct": 11.25,
+          "position_agreement_pct": 43.90625,
+          "mismatches": [
+            {
+              "index": 1,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 2,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 4,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 5,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 7,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 8,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 9,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 10,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 11,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 12,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 13,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 14,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 15,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 16,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 18,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 19,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 20,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 21,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 23,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 26,
+              "equal": false,
+              "kind": "token_ids"
+            }
+          ],
+          "mismatch_count": 142
+        }
+      },
+      {
+        "request_file": "factory-smoke2.req",
+        "output_file": "factory-smoke2.out",
+        "requests": 160,
+        "output_tokens": 3840,
+        "wall_seconds": 21.232664130046032,
+        "wall_output_tok_s": 180.8534235968096,
+        "active_seconds": 21.069505830062553,
+        "active_output_tok_s": 182.2539185765326,
+        "parity": {
+          "kind": "token_ids",
+          "compared": 160,
+          "exact": false,
+          "exact_requests": 18,
+          "exact_request_pct": 11.25,
+          "position_agreement_pct": 43.90625,
+          "mismatches": [
+            {
+              "index": 1,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 2,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 4,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 5,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 7,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 8,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 9,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 10,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 11,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 12,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 13,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 14,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 15,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 16,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 18,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 19,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 20,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 21,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 23,
+              "equal": false,
+              "kind": "token_ids"
+            },
+            {
+              "index": 26,
+              "equal": false,
+              "kind": "token_ids"
+            }
+          ],
+          "mismatch_count": 142
+        }
+      }
+    ],
+    "schema_compatible": true,
+    "status": "completed"
+  },
+  "w8a8_tp1": {
+    "source": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/teacher_fast_w8a8_tp1_final/summary.json",
+    "wall_output_tok_s": 116.20592770187928,
+    "total_requests": 320,
+    "total_output_tokens": 7680,
+    "total_wall_seconds": 66.08957177901175,
+    "schema_compatible": true,
+    "status": "completed"
+  }
+}

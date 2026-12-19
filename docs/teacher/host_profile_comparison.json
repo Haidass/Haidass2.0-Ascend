@@ -1,0 +1,156 @@
+{
+  "baseline_rank0": {
+    "launch": {
+      "level": "node",
+      "api": "launch",
+      "host_ms": 1773.12889,
+      "count": 56656,
+      "avg_us": 31.296,
+      "max_us": 65474.07
+    },
+    "aclrtLaunchKernelWithHostArgs": {
+      "level": "acl",
+      "api": "aclrtLaunchKernelWithHostArgs",
+      "host_ms": 544.22407,
+      "count": 48092,
+      "avg_us": 11.316,
+      "max_us": 48704.25
+    },
+    "aclrtMemcpy": {
+      "level": "acl",
+      "api": "aclrtMemcpy",
+      "host_ms": 228.94492000000002,
+      "count": 2322,
+      "avg_us": 98.598,
+      "max_us": 6498.86
+    },
+    "aclrtSynchronizeStream": {
+      "level": "acl",
+      "api": "aclrtSynchronizeStream",
+      "host_ms": 941.2353499999999,
+      "count": 2322,
+      "avg_us": 405.355,
+      "max_us": 20497.17
+    },
+    "kernel_wait_ms": 15724.386081999757,
+    "step_trace": [
+      {
+        "Device_id": "0",
+        "Step": "",
+        "Computing": "1368888.9130000875",
+        "Communication(Not Overlapped)": "1928291.263000005",
+        "Overlapped": "0.0",
+        "Communication": "1928291.263000005",
+        "Free": "14564817.980996186",
+        "Stage": "17861998.25",
+        "Bubble": "0",
+        "Communication(Not Overlapped and Exclude Receive)": "1928291.263000005",
+        "Preparing": "5915.0"
+      }
+    ]
+  },
+  "aclgraph_full_rank0": {
+    "launch": {
+      "level": "node",
+      "api": "launch",
+      "host_ms": 659.90612,
+      "count": 12372,
+      "avg_us": 53.339,
+      "max_us": 49203.99
+    },
+    "aclrtLaunchKernelWithHostArgs": {
+      "level": "acl",
+      "api": "aclrtLaunchKernelWithHostArgs",
+      "host_ms": 340.42359000000005,
+      "count": 11128,
+      "avg_us": 30.592,
+      "max_us": 49202.01
+    },
+    "aclrtMemcpy": {
+      "level": "acl",
+      "api": "aclrtMemcpy",
+      "host_ms": 22.07589,
+      "count": 18,
+      "avg_us": 1226.438,
+      "max_us": 9895.39
+    },
+    "aclrtSynchronizeStream": {
+      "level": "acl",
+      "api": "aclrtSynchronizeStream",
+      "host_ms": 1.29432,
+      "count": 18,
+      "avg_us": 71.907,
+      "max_us": 129.58
+    },
+    "kernel_wait_ms": 3684.454315000177,
+    "step_trace": [
+      {
+        "Device_id": "0",
+        "Step": "",
+        "Computing": "1384844.0130000704",
+        "Communication(Not Overlapped)": "767833.4060000001",
+        "Overlapped": "0.0",
+        "Communication": "767833.4060000001",
+        "Free": "4718978.245000631",
+        "Stage": "6871655.75",
+        "Bubble": "0",
+        "Communication(Not Overlapped and Exclude Receive)": "767833.4060000001",
+        "Preparing": "4634.75"
+      }
+    ],
+    "launch_count_reduction_pct": 78.16294831968371,
+    "launch_host_time_reduction_pct": 62.78295820897712
+  },
+  "aclgraph_piecewise_rank0": {
+    "launch": {
+      "level": "node",
+      "api": "launch",
+      "host_ms": 932.48266,
+      "count": 27711,
+      "avg_us": 33.65,
+      "max_us": 53100.37
+    },
+    "aclrtLaunchKernelWithHostArgs": {
+      "level": "acl",
+      "api": "aclrtLaunchKernelWithHostArgs",
+      "host_ms": 442.51342,
+      "count": 23779,
+      "avg_us": 18.609,
+      "max_us": 51132.09
+    },
+    "aclrtMemcpy": {
+      "level": "acl",
+      "api": "aclrtMemcpy",
+      "host_ms": 234.99791,
+      "count": 2322,
+      "avg_us": 101.205,
+      "max_us": 6225.62
+    },
+    "aclrtSynchronizeStream": {
+      "level": "acl",
+      "api": "aclrtSynchronizeStream",
+      "host_ms": 953.52699,
+      "count": 2322,
+      "avg_us": 410.649,
+      "max_us": 55451.37
+    },
+    "kernel_wait_ms": 7150.282658999944,
+    "step_trace": [
+      {
+        "Device_id": "0",
+        "Step": "",
+        "Computing": "1397366.977000029",
+        "Communication(Not Overlapped)": "1661176.684999999",
+        "Overlapped": "0.0",
+        "Communication": "1661176.684999999",
+        "Free": "5948063.945998349",
+        "Stage": "9006607.5",
+        "Bubble": "0",
+        "Communication(Not Overlapped and Exclude Receive)": "1661176.684999999",
+        "Preparing": "2994.5"
+      }
+    ],
+    "launch_count_reduction_pct": 51.08902852301609,
+    "launch_host_time_reduction_pct": 47.41032841667816
+  }
+}

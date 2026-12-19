@@ -1,0 +1,1866 @@
+{
+  "baseline_rank0": {
+    "trace": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/baseline_static_n160/traces/baseline_static_rank0_16810_20261219092418772_ascend_pt",
+    "top_15_device_ops": [
+      {
+        "op": "MatMulV2",
+        "core": "AI_CORE",
+        "count": 7674,
+        "device_ms": 619.1775230000001,
+        "avg_us": 80.685,
+        "max_us": 1083.698,
+        "pct": 32.049,
+        "wait_ms": 667.6194849999973
+      },
+      {
+        "op": "allreduceAicpuKernel",
+        "core": "AI_CPU",
+        "count": 3354,
+        "device_ms": 559.386564,
+        "avg_us": 166.782,
+        "max_us": 1533.189,
+        "pct": 28.954,
+        "wait_ms": 110.08693999999991
+      },
+      {
+        "op": "MatMulV3",
+        "core": "AI_CORE",
+        "count": 256,
+        "device_ms": 295.421359,
+        "avg_us": 1153.99,
+        "max_us": 2184.696,
+        "pct": 15.291,
+        "wait_ms": 12.480614000000001
+      },
+      {
+        "op": "Transpose",
+        "core": "AI_VECTOR_CORE",
+        "count": 2616,
+        "device_ms": 53.575868,
+        "avg_us": 20.48,
+        "max_us": 49.459,
+        "pct": 2.773,
+        "wait_ms": 176.73134600000003
+      },
+      {
+        "op": "RecurrentGatedDeltaRule",
+        "core": "AI_VECTOR_CORE",
+        "count": 1152,
+        "device_ms": 43.156019,
+        "avg_us": 37.462,
+        "max_us": 47.339,
+        "pct": 2.234,
+        "wait_ms": 126.58839499999989
+      },
+      {
+        "op": "AddRmsNormBias",
+        "core": "AI_VECTOR_CORE",
+        "count": 3328,
+        "device_ms": 31.936435000000003,
+        "avg_us": 9.596,
+        "max_us": 145.137,
+        "pct": 1.653,
+        "wait_ms": 27.09891299999996
+      },
+      {
+        "op": "CausalConv1d",
+        "core": "MIX_AIC",
+        "count": 1248,
+        "device_ms": 29.08128,
+        "avg_us": 23.302,
+        "max_us": 207.016,
+        "pct": 1.505,
+        "wait_ms": 14.147005000000007
+      },
+      {
+        "op": "recompute_w_u_fwd_kernel",
+        "core": "MIX_AIC",
+        "count": 96,
+        "device_ms": 28.545810000000003,
+        "avg_us": 297.352,
+        "max_us": 533.069,
+        "pct": 1.478,
+        "wait_ms": 0.112667
+      },
+      {
+        "op": "Slice",
+        "core": "AI_VECTOR_CORE",
+        "count": 8816,
+        "device_ms": 24.784645,
+        "avg_us": 2.811,
+        "max_us": 62.979,
+        "pct": 1.283,
+        "wait_ms": 2397.7580610000014
+      },
+      {
+        "op": "ChunkGatedDeltaRuleFwdH",
+        "core": "MIX_AIC",
+        "count": 96,
+        "device_ms": 24.704806,
+        "avg_us": 257.342,
+        "max_us": 435.131,
+        "pct": 1.279,
+        "wait_ms": 100.51846500000003
+      },
+      {
+        "op": "ConcatD",
+        "core": "AI_VECTOR_CORE",
+        "count": 2400,
+        "device_ms": 21.036421999999998,
+        "avg_us": 8.765,
+        "max_us": 28.02,
+        "pct": 1.089,
+        "wait_ms": 36.07397299999996
+      },
+      {
+        "op": "SwiGlu",
+        "core": "AI_VECTOR_CORE",
+        "count": 1664,
+        "device_ms": 19.490085999999998,
+        "avg_us": 11.713,
+        "max_us": 105.378,
+        "pct": 1.009,
+        "wait_ms": 68.97481899999998
+      },
+      {
+        "op": "merge_16x16_to_64x64_inverse_kernel",
+        "core": "MIX_AIC",
+        "count": 96,
+        "device_ms": 19.383371999999998,
+        "avg_us": 201.91,
+        "max_us": 385.192,
+        "pct": 1.003,
+        "wait_ms": 0.11672399999999995
+      },
+      {
+        "op": "Index",
+        "core": "AI_VECTOR_CORE",
+        "count": 565,
+        "device_ms": 17.851522,
+        "avg_us": 31.596,
+        "max_us": 211.096,
+        "pct": 0.924,
+        "wait_ms": 3.7555480000000037
+      },
+      {
+        "op": "FusedInferAttentionScore",
+        "core": "MIX_AIC",
+        "count": 416,
+        "device_ms": 16.460192,
+        "avg_us": 39.568,
+        "max_us": 217.636,
+        "pct": 0.852,
+        "wait_ms": 132.206464
+      }
+    ],
+    "top_15_wait_ops": [
+      {
+        "op": "Cast",
+        "count": 4134,
+        "device_ms": 4.728638999999977,
+        "wait_ms": 7701.4538870000115
+      },
+      {
+        "op": "Slice",
+        "count": 8816,
+        "device_ms": 24.784653000000052,
+        "wait_ms": 2397.7580610000014
+      },
+      {
+        "op": "Add",
+        "count": 4254,
+        "device_ms": 7.218189999999996,
+        "wait_ms": 1371.2825950000013
+      },
+      {
+        "op": "hcom_allReduce_",
+        "count": 3354,
+        "device_ms": 1926.9031080000016,
+        "wait_ms": 1072.9809470000002
+      },
+      {
+        "op": "MatMulV2",
+        "count": 7674,
+        "device_ms": 619.177515,
+        "wait_ms": 667.6194849999973
+      },
+      {
+        "op": "_layer_norm_fwd_1pass_kernel_npu",
+        "count": 1248,
+        "device_ms": 11.552748999999988,
+        "wait_ms": 302.74855499999956
+      },
+      {
+        "op": "l2norm_fwd_kernel2",
+        "count": 2304,
+        "device_ms": 3.8262370000000216,
+        "wait_ms": 269.21015199999994
+      },
+      {
+        "op": "TensorMove",
+        "count": 285,
+        "device_ms": 6.293705,
+        "wait_ms": 211.41787300000013
+      },
+      {
+        "op": "split_qkv_rmsnorm_mrope_kernel",
+        "count": 416,
+        "device_ms": 6.210955999999996,
+        "wait_ms": 194.94386000000003
+      },
+      {
+        "op": "ReshapeAndCacheNdKernel",
+        "count": 416,
+        "device_ms": 1.9052860000000011,
+        "wait_ms": 188.53497099999998
+      },
+      {
+        "op": "Transpose",
+        "count": 2616,
+        "device_ms": 53.575883999999974,
+        "wait_ms": 176.73134600000003
+      },
+      {
+        "op": "FusedInferAttentionScore",
+        "count": 416,
+        "device_ms": 16.460191000000002,
+        "wait_ms": 132.206464
+      },
+      {
+        "op": "Fill",
+        "count": 114,
+        "device_ms": 0.14447599999999997,
+        "wait_ms": 130.02517399999996
+      },
+      {
+        "op": "RecurrentGatedDeltaRule",
+        "count": 1152,
+        "device_ms": 43.15601399999995,
+        "wait_ms": 126.58839499999989
+      },
+      {
+        "op": "allreduceAicpuKernel",
+        "count": 3354,
+        "device_ms": 559.3865430000003,
+        "wait_ms": 110.08693999999991
+      }
+    ],
+    "top_15_host_apis": [
+      {
+        "level": "node",
+        "api": "launch",
+        "host_ms": 1773.12889,
+        "count": 56656,
+        "avg_us": 31.296,
+        "max_us": 65474.07
+      },
+      {
+        "level": "acl",
+        "api": "OpType::ALLGATHER",
+        "host_ms": 954.2953100000001,
+        "count": 3354,
+        "avg_us": 284.525,
+        "max_us": 65474.07
+      },
+      {
+        "level": "acl",
+        "api": "aclrtSynchronizeStream",
+        "host_ms": 941.2353499999999,
+        "count": 2322,
+        "avg_us": 405.355,
+        "max_us": 20497.17
+      },
+      {
+        "level": "acl",
+        "api": "aclrtLaunchKernelWithHostArgs",
+        "host_ms": 544.22407,
+        "count": 48092,
+        "avg_us": 11.316,
+        "max_us": 48704.25
+      },
+      {
+        "level": "acl",
+        "api": "aclrtRecordEvent",
+        "host_ms": 355.84545,
+        "count": 10273,
+        "avg_us": 34.639,
+        "max_us": 35104.83
+      },
+      {
+        "level": "acl",
+        "api": "aclnnInplaceCopy",
+        "host_ms": 238.23148999999998,
+        "count": 16384,
+        "avg_us": 14.54,
+        "max_us": 24365.06
+      },
+      {
+        "level": "acl",
+        "api": "aclrtMemcpy",
+        "host_ms": 228.94492000000002,
+        "count": 2322,
+        "avg_us": 98.598,
+        "max_us": 6498.86
+      },
+      {
+        "level": "communication",
+        "api": "Notify_Wait",
+        "host_ms": 205.0659,
+        "count": 3380,
+        "avg_us": 60.67,
+        "max_us": 65334.18
+      },
+      {
+        "level": "acl",
+        "api": "aclnnCausalConv1d",
+        "host_ms": 194.69734,
+        "count": 1248,
+        "avg_us": 156.007,
+        "max_us": 41304.79
+      },
+      {
+        "level": "acl",
+        "api": "aclnnMatmul",
+        "host_ms": 176.02020000000002,
+        "count": 7930,
+        "avg_us": 22.197,
+        "max_us": 48715.44
+      },
+      {
+        "level": "acl",
+        "api": "aclnnContiguous",
+        "host_ms": 155.1266,
+        "count": 1248,
+        "avg_us": 124.3,
+        "max_us": 41271.57
+      },
+      {
+        "level": "communication",
+        "api": "Notify_Record",
+        "host_ms": 151.83409,
+        "count": 3380,
+        "avg_us": 44.921,
+        "max_us": 42059.23
+      },
+      {
+        "level": "acl",
+        "api": "aclnnChunkGatedDeltaRuleFwdH",
+        "host_ms": 120.81899,
+        "count": 96,
+        "avg_us": 1258.531,
+        "max_us": 78647.22
+      },
+      {
+        "level": "acl",
+        "api": "aclrtWaitAndResetNotify",
+        "host_ms": 114.87721,
+        "count": 10140,
+        "avg_us": 11.329,
+        "max_us": 65292.67
+      },
+      {
+        "level": "acl",
+        "api": "aclrtStreamWaitEvent",
+        "host_ms": 105.79768,
+        "count": 6812,
+        "avg_us": 15.531,
+        "max_us": 14603.34
+      }
+    ],
+    "selected_host_apis": {
+      "launch": {
+        "level": "node",
+        "api": "launch",
+        "host_ms": 1773.12889,
+        "count": 56656,
+        "avg_us": 31.296,
+        "max_us": 65474.07
+      },
+      "aclrtSynchronizeStream": {
+        "level": "acl",
+        "api": "aclrtSynchronizeStream",
+        "host_ms": 941.2353499999999,
+        "count": 2322,
+        "avg_us": 405.355,
+        "max_us": 20497.17
+      },
+      "aclrtLaunchKernelWithHostArgs": {
+        "level": "acl",
+        "api": "aclrtLaunchKernelWithHostArgs",
+        "host_ms": 544.22407,
+        "count": 48092,
+        "avg_us": 11.316,
+        "max_us": 48704.25
+      },
+      "aclrtRecordEvent": {
+        "level": "acl",
+        "api": "aclrtRecordEvent",
+        "host_ms": 355.84545,
+        "count": 10273,
+        "avg_us": 34.639,
+        "max_us": 35104.83
+      },
+      "aclrtMemcpy": {
+        "level": "acl",
+        "api": "aclrtMemcpy",
+        "host_ms": 228.94492000000002,
+        "count": 2322,
+        "avg_us": 98.598,
+        "max_us": 6498.86
+      },
+      "aclrtWaitAndResetNotify": {
+        "level": "acl",
+        "api": "aclrtWaitAndResetNotify",
+        "host_ms": 114.87721,
+        "count": 10140,
+        "avg_us": 11.329,
+        "max_us": 65292.67
+      },
+      "aclrtStreamWaitEvent": {
+        "level": "acl",
+        "api": "aclrtStreamWaitEvent",
+        "host_ms": 105.79768,
+        "count": 6812,
+        "avg_us": 15.531,
+        "max_us": 14603.34
+      },
+      "aclrtMemcpyAsync": {
+        "level": "acl",
+        "api": "aclrtMemcpyAsync",
+        "host_ms": 67.37317999999999,
+        "count": 3562,
+        "avg_us": 18.914,
+        "max_us": 9075.45
+      },
+      "aclrtSynchronizeEvent": {
+        "level": "acl",
+        "api": "aclrtSynchronizeEvent",
+        "host_ms": 21.40679,
+        "count": 53,
+        "avg_us": 403.902,
+        "max_us": 17023.37
+      },
+      "aclrtSynchronizeStreamWithTimeout": {
+        "level": "acl",
+        "api": "aclrtSynchronizeStreamWithTimeout",
+        "host_ms": 0.12418000000000001,
+        "count": 42,
+        "avg_us": 2.957,
+        "max_us": 4.3
+      }
+    },
+    "kernel_details_total_device_ms": 3860.262901000146,
+    "kernel_details_total_wait_ms": 15724.386081999757,
+    "step_trace": [
+      {
+        "Device_id": "0",
+        "Step": "",
+        "Computing": "1368888.9130000875",
+        "Communication(Not Overlapped)": "1928291.263000005",
+        "Overlapped": "0.0",
+        "Communication": "1928291.263000005",
+        "Free": "14564817.980996186",
+        "Stage": "17861998.25",
+        "Bubble": "0",
+        "Communication(Not Overlapped and Exclude Receive)": "1928291.263000005",
+        "Preparing": "5915.0"
+      }
+    ]
+  },
+  "aclgraph_full_rank0": {
+    "trace": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/opt_aclgraph_static_n160/traces/opt_aclgraph_static_rank0_27764_20261219093346783_ascend_pt",
+    "top_15_device_ops": [
+      {
+        "op": "allreduceAicpuKernel",
+        "core": "AI_CPU",
+        "count": 3354,
+        "device_ms": 2835.6838420000004,
+        "avg_us": 845.463,
+        "max_us": 100733.647,
+        "pct": 67.111,
+        "wait_ms": 35.59760400000001
+      },
+      {
+        "op": "MatMulV2",
+        "core": "AI_CORE",
+        "count": 7674,
+        "device_ms": 634.7001750000001,
+        "avg_us": 82.708,
+        "max_us": 1085.818,
+        "pct": 15.021,
+        "wait_ms": 113.08706300000141
+      },
+      {
+        "op": "MatMulV3",
+        "core": "AI_CORE",
+        "count": 256,
+        "device_ms": 294.702633,
+        "avg_us": 1151.182,
+        "max_us": 2220.516,
+        "pct": 6.975,
+        "wait_ms": 33.38456299999994
+      },
+      {
+        "op": "Transpose",
+        "core": "AI_VECTOR_CORE",
+        "count": 2616,
+        "device_ms": 56.839904000000004,
+        "avg_us": 21.728,
+        "max_us": 48.419,
+        "pct": 1.345,
+        "wait_ms": 135.61772000000138
+      },
+      {
+        "op": "RecurrentGatedDeltaRule",
+        "core": "AI_VECTOR_CORE",
+        "count": 1152,
+        "device_ms": 41.662467,
+        "avg_us": 36.165,
+        "max_us": 46.979,
+        "pct": 0.986,
+        "wait_ms": 0.0660779999999999
+      },
+      {
+        "op": "AddRmsNormBias",
+        "core": "AI_VECTOR_CORE",
+        "count": 3328,
+        "device_ms": 31.796127000000002,
+        "avg_us": 9.554,
+        "max_us": 146.437,
+        "pct": 0.753,
+        "wait_ms": 32.82570200000099
+      },
+      {
+        "op": "CausalConv1d",
+        "core": "MIX_AIC",
+        "count": 1248,
+        "device_ms": 30.461852,
+        "avg_us": 24.409,
+        "max_us": 201.576,
+        "pct": 0.721,
+        "wait_ms": 1.5051530000000017
+      },
+      {
+        "op": "recompute_w_u_fwd_kernel",
+        "core": "MIX_AIC",
+        "count": 96,
+        "device_ms": 28.276635,
+        "avg_us": 294.548,
+        "max_us": 525.05,
+        "pct": 0.669,
+        "wait_ms": 0.10819600000000001
+      },
+      {
+        "op": "Slice",
+        "core": "AI_VECTOR_CORE",
+        "count": 8816,
+        "device_ms": 25.21734,
+        "avg_us": 2.86,
+        "max_us": 59.599,
+        "pct": 0.597,
+        "wait_ms": 1683.9539119999997
+      },
+      {
+        "op": "ChunkGatedDeltaRuleFwdH",
+        "core": "MIX_AIC",
+        "count": 96,
+        "device_ms": 24.447472,
+        "avg_us": 254.661,
+        "max_us": 433.211,
+        "pct": 0.579,
+        "wait_ms": 0.3614240000000001
+      },
+      {
+        "op": "ConcatD",
+        "core": "AI_VECTOR_CORE",
+        "count": 2400,
+        "device_ms": 22.697804,
+        "avg_us": 9.457,
+        "max_us": 26.74,
+        "pct": 0.537,
+        "wait_ms": 0.18881800000000037
+      },
+      {
+        "op": "SwiGlu",
+        "core": "AI_VECTOR_CORE",
+        "count": 1664,
+        "device_ms": 18.854201,
+        "avg_us": 11.331,
+        "max_us": 109.178,
+        "pct": 0.446,
+        "wait_ms": 32.792538999999955
+      },
+      {
+        "op": "Index",
+        "core": "AI_VECTOR_CORE",
+        "count": 565,
+        "device_ms": 17.99398,
+        "avg_us": 31.848,
+        "max_us": 212.496,
+        "pct": 0.426,
+        "wait_ms": 9.351071999999991
+      },
+      {
+        "op": "FusedInferAttentionScore",
+        "core": "MIX_AIC",
+        "count": 416,
+        "device_ms": 17.362612000000002,
+        "avg_us": 41.737,
+        "max_us": 226.916,
+        "pct": 0.411,
+        "wait_ms": 1.3553240000000006
+      },
+      {
+        "op": "merge_16x16_to_64x64_inverse_kernel",
+        "core": "MIX_AIC",
+        "count": 96,
+        "device_ms": 17.249855,
+        "avg_us": 179.686,
+        "max_us": 326.254,
+        "pct": 0.408,
+        "wait_ms": 17.059255
+      }
+    ],
+    "top_15_wait_ops": [
+      {
+        "op": "Slice",
+        "count": 8816,
+        "device_ms": 25.21732999999982,
+        "wait_ms": 1683.9539119999997
+      },
+      {
+        "op": "Add",
+        "count": 4332,
+        "device_ms": 7.234554999999988,
+        "wait_ms": 614.1317050000051
+      },
+      {
+        "op": "hcom_allReduce_",
+        "count": 3354,
+        "device_ms": 756.4859520000012,
+        "wait_ms": 452.30379000000056
+      },
+      {
+        "op": "Transpose",
+        "count": 2616,
+        "device_ms": 56.83989899999993,
+        "wait_ms": 135.61772000000138
+      },
+      {
+        "op": "MatMulV2",
+        "count": 7674,
+        "device_ms": 634.7001849999986,
+        "wait_ms": 113.08706300000141
+      },
+      {
+        "op": "Cast",
+        "count": 2142,
+        "device_ms": 2.5336919999999945,
+        "wait_ms": 111.11219700000052
+      },
+      {
+        "op": "ZerosLike",
+        "count": 1536,
+        "device_ms": 9.95619699999998,
+        "wait_ms": 84.57478900000014
+      },
+      {
+        "op": "Sub",
+        "count": 1480,
+        "device_ms": 1.8668459999999973,
+        "wait_ms": 69.04115200000027
+      },
+      {
+        "op": "Fill",
+        "count": 130,
+        "device_ms": 0.16039799999999996,
+        "wait_ms": 53.09292200000001
+      },
+      {
+        "op": "SearchSorted",
+        "count": 18,
+        "device_ms": 0.926501,
+        "wait_ms": 43.90099899999999
+      },
+      {
+        "op": "solve_tril_16x16_kernel",
+        "count": 96,
+        "device_ms": 11.277173999999999,
+        "wait_ms": 42.740852999999994
+      },
+      {
+        "op": "ReshapeAndCacheNdKernel",
+        "count": 32,
+        "device_ms": 0.676045,
+        "wait_ms": 41.93479299999999
+      },
+      {
+        "op": "allreduceAicpuKernel",
+        "count": 3354,
+        "device_ms": 2835.683871999988,
+        "wait_ms": 35.59760400000001
+      },
+      {
+        "op": "MatMulV3",
+        "count": 256,
+        "device_ms": 294.7026310000001,
+        "wait_ms": 33.38456299999994
+      },
+      {
+        "op": "AddRmsNormBias",
+        "count": 3328,
+        "device_ms": 31.796100999999656,
+        "wait_ms": 32.82570200000099
+      }
+    ],
+    "top_15_host_apis": [
+      {
+        "level": "node",
+        "api": "launch",
+        "host_ms": 659.90612,
+        "count": 12372,
+        "avg_us": 53.339,
+        "max_us": 49203.99
+      },
+      {
+        "level": "acl",
+        "api": "aclrtLaunchKernelWithHostArgs",
+        "host_ms": 340.42359000000005,
+        "count": 11128,
+        "avg_us": 30.592,
+        "max_us": 49202.01
+      },
+      {
+        "level": "acl",
+        "api": "aclnnCausalConv1d",
+        "host_ms": 245.9927,
+        "count": 1248,
+        "avg_us": 197.11,
+        "max_us": 47235.54
+      },
+      {
+        "level": "acl",
+        "api": "aclnnContiguous",
+        "host_ms": 197.57299,
+        "count": 1248,
+        "avg_us": 158.312,
+        "max_us": 47202.46
+      },
+      {
+        "level": "acl",
+        "api": "OpType::ALLGATHER",
+        "host_ms": 145.08214,
+        "count": 258,
+        "avg_us": 562.334,
+        "max_us": 46438.05
+      },
+      {
+        "level": "acl",
+        "api": "aclrtRecordEvent",
+        "host_ms": 125.4915,
+        "count": 985,
+        "avg_us": 127.403,
+        "max_us": 35988.24
+      },
+      {
+        "level": "acl",
+        "api": "aclnnMatmul",
+        "host_ms": 112.2842,
+        "count": 634,
+        "avg_us": 177.104,
+        "max_us": 44166.39
+      },
+      {
+        "level": "acl",
+        "api": "aclrtSynchronizeEvent",
+        "host_ms": 84.30196000000001,
+        "count": 53,
+        "avg_us": 1590.603,
+        "max_us": 25237.03
+      },
+      {
+        "level": "acl",
+        "api": "aclnnCausalConv1dGetWorkspaceSize",
+        "host_ms": 69.71164,
+        "count": 1248,
+        "avg_us": 55.859,
+        "max_us": 669.89
+      },
+      {
+        "level": "acl",
+        "api": "aclrtStreamWaitEvent",
+        "host_ms": 58.97296,
+        "count": 620,
+        "avg_us": 95.118,
+        "max_us": 44251.94
+      },
+      {
+        "level": "acl",
+        "api": "aclrtSynchronizeStreamWithTimeout",
+        "host_ms": 56.04365,
+        "count": 66,
+        "avg_us": 849.146,
+        "max_us": 24282.2
+      },
+      {
+        "level": "acl",
+        "api": "aclnnInplaceZero",
+        "host_ms": 53.76173,
+        "count": 384,
+        "avg_us": 140.005,
+        "max_us": 49211.78
+      },
+      {
+        "level": "acl",
+        "api": "aclrtMemcpyAsync",
+        "host_ms": 53.04895,
+        "count": 780,
+        "avg_us": 68.011,
+        "max_us": 12471.2
+      },
+      {
+        "level": "acl",
+        "api": "aclrtWaitAndResetNotify",
+        "host_ms": 51.83057,
+        "count": 852,
+        "avg_us": 60.834,
+        "max_us": 46238.3
+      },
+      {
+        "level": "acl",
+        "api": "aclnnSwiGlu",
+        "host_ms": 48.927870000000006,
+        "count": 128,
+        "avg_us": 382.249,
+        "max_us": 46520.68
+      }
+    ],
+    "selected_host_apis": {
+      "launch": {
+        "level": "node",
+        "api": "launch",
+        "host_ms": 659.90612,
+        "count": 12372,
+        "avg_us": 53.339,
+        "max_us": 49203.99
+      },
+      "aclrtLaunchKernelWithHostArgs": {
+        "level": "acl",
+        "api": "aclrtLaunchKernelWithHostArgs",
+        "host_ms": 340.42359000000005,
+        "count": 11128,
+        "avg_us": 30.592,
+        "max_us": 49202.01
+      },
+      "aclrtRecordEvent": {
+        "level": "acl",
+        "api": "aclrtRecordEvent",
+        "host_ms": 125.4915,
+        "count": 985,
+        "avg_us": 127.403,
+        "max_us": 35988.24
+      },
+      "aclrtSynchronizeEvent": {
+        "level": "acl",
+        "api": "aclrtSynchronizeEvent",
+        "host_ms": 84.30196000000001,
+        "count": 53,
+        "avg_us": 1590.603,
+        "max_us": 25237.03
+      },
+      "aclrtStreamWaitEvent": {
+        "level": "acl",
+        "api": "aclrtStreamWaitEvent",
+        "host_ms": 58.97296,
+        "count": 620,
+        "avg_us": 95.118,
+        "max_us": 44251.94
+      },
+      "aclrtSynchronizeStreamWithTimeout": {
+        "level": "acl",
+        "api": "aclrtSynchronizeStreamWithTimeout",
+        "host_ms": 56.04365,
+        "count": 66,
+        "avg_us": 849.146,
+        "max_us": 24282.2
+      },
+      "aclrtMemcpyAsync": {
+        "level": "acl",
+        "api": "aclrtMemcpyAsync",
+        "host_ms": 53.04895,
+        "count": 780,
+        "avg_us": 68.011,
+        "max_us": 12471.2
+      },
+      "aclrtWaitAndResetNotify": {
+        "level": "acl",
+        "api": "aclrtWaitAndResetNotify",
+        "host_ms": 51.83057,
+        "count": 852,
+        "avg_us": 60.834,
+        "max_us": 46238.3
+      },
+      "aclrtMemcpy": {
+        "level": "acl",
+        "api": "aclrtMemcpy",
+        "host_ms": 22.07589,
+        "count": 18,
+        "avg_us": 1226.438,
+        "max_us": 9895.39
+      },
+      "aclrtSynchronizeStream": {
+        "level": "acl",
+        "api": "aclrtSynchronizeStream",
+        "host_ms": 1.29432,
+        "count": 18,
+        "avg_us": 71.907,
+        "max_us": 129.58
+      }
+    },
+    "kernel_details_total_device_ms": 4993.167910000094,
+    "kernel_details_total_wait_ms": 3684.454315000177,
+    "step_trace": [
+      {
+        "Device_id": "0",
+        "Step": "",
+        "Computing": "1384844.0130000704",
+        "Communication(Not Overlapped)": "767833.4060000001",
+        "Overlapped": "0.0",
+        "Communication": "767833.4060000001",
+        "Free": "4718978.245000631",
+        "Stage": "6871655.75",
+        "Bubble": "0",
+        "Communication(Not Overlapped and Exclude Receive)": "767833.4060000001",
+        "Preparing": "4634.75"
+      }
+    ]
+  },
+  "aclgraph_piecewise_rank0": {
+    "trace": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/opt_aclgraph_static_n160/traces/opt_aclgraph_static_rank0_36074_20261219094341436_ascend_pt",
+    "top_15_device_ops": [
+      {
+        "op": "MatMulV2",
+        "core": "AI_CORE",
+        "count": 7674,
+        "device_ms": 636.276782,
+        "avg_us": 82.913,
+        "max_us": 1117.598,
+        "pct": 32.225,
+        "wait_ms": 57.12580599999998
+      },
+      {
+        "op": "allreduceAicpuKernel",
+        "core": "AI_CPU",
+        "count": 3354,
+        "device_ms": 572.976611,
+        "avg_us": 170.834,
+        "max_us": 1574.689,
+        "pct": 29.019,
+        "wait_ms": 15.561150999999997
+      },
+      {
+        "op": "MatMulV3",
+        "core": "AI_CORE",
+        "count": 256,
+        "device_ms": 295.605313,
+        "avg_us": 1154.708,
+        "max_us": 2188.696,
+        "pct": 14.971,
+        "wait_ms": 39.738977999999996
+      },
+      {
+        "op": "Transpose",
+        "core": "AI_VECTOR_CORE",
+        "count": 2616,
+        "device_ms": 54.297777,
+        "avg_us": 20.756,
+        "max_us": 47.559,
+        "pct": 2.75,
+        "wait_ms": 227.79566800000015
+      },
+      {
+        "op": "RecurrentGatedDeltaRule",
+        "core": "AI_VECTOR_CORE",
+        "count": 1152,
+        "device_ms": 38.756349,
+        "avg_us": 33.643,
+        "max_us": 43.459,
+        "pct": 1.963,
+        "wait_ms": 142.12085399999992
+      },
+      {
+        "op": "AddRmsNormBias",
+        "core": "AI_VECTOR_CORE",
+        "count": 3328,
+        "device_ms": 33.149860000000004,
+        "avg_us": 9.961,
+        "max_us": 158.077,
+        "pct": 1.679,
+        "wait_ms": 14.226269999999829
+      },
+      {
+        "op": "CausalConv1d",
+        "core": "MIX_AIC",
+        "count": 1248,
+        "device_ms": 32.56775,
+        "avg_us": 26.096,
+        "max_us": 204.176,
+        "pct": 1.649,
+        "wait_ms": 14.17830000000001
+      },
+      {
+        "op": "recompute_w_u_fwd_kernel",
+        "core": "MIX_AIC",
+        "count": 96,
+        "device_ms": 27.958902,
+        "avg_us": 291.239,
+        "max_us": 521.07,
+        "pct": 1.416,
+        "wait_ms": 0.10915799999999998
+      },
+      {
+        "op": "Slice",
+        "core": "AI_VECTOR_CORE",
+        "count": 8816,
+        "device_ms": 26.862784,
+        "avg_us": 3.047,
+        "max_us": 63.379,
+        "pct": 1.36,
+        "wait_ms": 1402.406477000005
+      },
+      {
+        "op": "ConcatD",
+        "core": "AI_VECTOR_CORE",
+        "count": 2400,
+        "device_ms": 26.660223000000002,
+        "avg_us": 11.108,
+        "max_us": 32.419,
+        "pct": 1.35,
+        "wait_ms": 84.52347300000021
+      },
+      {
+        "op": "ChunkGatedDeltaRuleFwdH",
+        "core": "MIX_AIC",
+        "count": 96,
+        "device_ms": 24.474291,
+        "avg_us": 254.941,
+        "max_us": 444.091,
+        "pct": 1.24,
+        "wait_ms": 12.75794
+      },
+      {
+        "op": "SwiGlu",
+        "core": "AI_VECTOR_CORE",
+        "count": 1664,
+        "device_ms": 19.504549,
+        "avg_us": 11.721,
+        "max_us": 110.018,
+        "pct": 0.988,
+        "wait_ms": 13.358808000000014
+      },
+      {
+        "op": "Index",
+        "core": "AI_VECTOR_CORE",
+        "count": 565,
+        "device_ms": 17.830925,
+        "avg_us": 31.559,
+        "max_us": 214.016,
+        "pct": 0.903,
+        "wait_ms": 52.492185000000056
+      },
+      {
+        "op": "merge_16x16_to_64x64_inverse_kernel",
+        "core": "MIX_AIC",
+        "count": 96,
+        "device_ms": 17.730646,
+        "avg_us": 184.694,
+        "max_us": 329.933,
+        "pct": 0.898,
+        "wait_ms": 3.982335
+      },
+      {
+        "op": "FusedInferAttentionScore",
+        "core": "MIX_AIC",
+        "count": 416,
+        "device_ms": 16.247476,
+        "avg_us": 39.056,
+        "max_us": 215.436,
+        "pct": 0.823,
+        "wait_ms": 26.182043000000007
+      }
+    ],
+    "top_15_wait_ops": [
+      {
+        "op": "Cast",
+        "count": 4446,
+        "device_ms": 5.014430999999965,
+        "wait_ms": 2274.514060000002
+      },
+      {
+        "op": "Slice",
+        "count": 8816,
+        "device_ms": 26.862794999999903,
+        "wait_ms": 1402.406477000005
+      },
+      {
+        "op": "Add",
+        "count": 4332,
+        "device_ms": 7.397401999999987,
+        "wait_ms": 1310.2694339999975
+      },
+      {
+        "op": "hcom_allReduce_",
+        "count": 3354,
+        "device_ms": 1647.0475119999996,
+        "wait_ms": 365.5489880000001
+      },
+      {
+        "op": "l2norm_fwd_kernel2",
+        "count": 2304,
+        "device_ms": 3.861035000000017,
+        "wait_ms": 297.4612149999995
+      },
+      {
+        "op": "ReshapeAndCacheNdKernel",
+        "count": 416,
+        "device_ms": 1.891457,
+        "wait_ms": 232.86954600000004
+      },
+      {
+        "op": "Transpose",
+        "count": 2616,
+        "device_ms": 54.29778600000005,
+        "wait_ms": 227.79566800000015
+      },
+      {
+        "op": "RecurrentGatedDeltaRule",
+        "count": 1152,
+        "device_ms": 38.756332000000036,
+        "wait_ms": 142.12085399999992
+      },
+      {
+        "op": "Sub",
+        "count": 1480,
+        "device_ms": 1.973103000000005,
+        "wait_ms": 100.79094499999991
+      },
+      {
+        "op": "ConcatD",
+        "count": 2400,
+        "device_ms": 26.660232000000015,
+        "wait_ms": 84.52347300000021
+      },
+      {
+        "op": "SearchSorted",
+        "count": 18,
+        "device_ms": 1.025819,
+        "wait_ms": 79.441663
+      },
+      {
+        "op": "Fill",
+        "count": 122,
+        "device_ms": 0.15443899999999997,
+        "wait_ms": 78.05840200000002
+      },
+      {
+        "op": "ZerosLike",
+        "count": 1536,
+        "device_ms": 10.209897999999956,
+        "wait_ms": 71.63357699999995
+      },
+      {
+        "op": "FusedGdnGating",
+        "count": 1248,
+        "device_ms": 7.822426999999985,
+        "wait_ms": 59.32656499999998
+      },
+      {
+        "op": "MatMulV2",
+        "count": 7674,
+        "device_ms": 636.2767410000004,
+        "wait_ms": 57.12580599999998
+      }
+    ],
+    "top_15_host_apis": [
+      {
+        "level": "acl",
+        "api": "aclrtSynchronizeStream",
+        "host_ms": 953.52699,
+        "count": 2322,
+        "avg_us": 410.649,
+        "max_us": 55451.37
+      },
+      {
+        "level": "node",
+        "api": "launch",
+        "host_ms": 932.48266,
+        "count": 27711,
+        "avg_us": 33.65,
+        "max_us": 53100.37
+      },
+      {
+        "level": "acl",
+        "api": "aclrtLaunchKernelWithHostArgs",
+        "host_ms": 442.51342,
+        "count": 23779,
+        "avg_us": 18.609,
+        "max_us": 51132.09
+      },
+      {
+        "level": "acl",
+        "api": "OpType::ALLGATHER",
+        "host_ms": 340.13523,
+        "count": 258,
+        "avg_us": 1318.354,
+        "max_us": 53100.37
+      },
+      {
+        "level": "acl",
+        "api": "aclnnInplaceCopy",
+        "host_ms": 340.11909,
+        "count": 11808,
+        "avg_us": 28.804,
+        "max_us": 51145.53
+      },
+      {
+        "level": "acl",
+        "api": "aclrtMemcpy",
+        "host_ms": 234.99791,
+        "count": 2322,
+        "avg_us": 101.205,
+        "max_us": 6225.62
+      },
+      {
+        "level": "acl",
+        "api": "aclrtRecordEvent",
+        "host_ms": 183.44828,
+        "count": 985,
+        "avg_us": 186.242,
+        "max_us": 47357.54
+      },
+      {
+        "level": "acl",
+        "api": "aclnnCausalConv1d",
+        "host_ms": 152.78851999999998,
+        "count": 1248,
+        "avg_us": 122.427,
+        "max_us": 253.6
+      },
+      {
+        "level": "acl",
+        "api": "aclnnContiguous",
+        "host_ms": 109.74078,
+        "count": 1248,
+        "avg_us": 87.933,
+        "max_us": 164.91
+      },
+      {
+        "level": "acl",
+        "api": "aclnnMatmul",
+        "host_ms": 101.52016,
+        "count": 634,
+        "avg_us": 160.126,
+        "max_us": 59721.57
+      },
+      {
+        "level": "acl",
+        "api": "aclnnCausalConv1dGetWorkspaceSize",
+        "host_ms": 86.17571000000001,
+        "count": 1248,
+        "avg_us": 69.051,
+        "max_us": 991.08
+      },
+      {
+        "level": "acl",
+        "api": "aclnnChunkFwdO",
+        "host_ms": 85.19678,
+        "count": 96,
+        "avg_us": 887.466,
+        "max_us": 64344.71
+      },
+      {
+        "level": "acl",
+        "api": "aclnnIndexPutImpl",
+        "host_ms": 79.62217,
+        "count": 96,
+        "avg_us": 829.398,
+        "max_us": 52665.81
+      },
+      {
+        "level": "acl",
+        "api": "aclrtMemcpyAsync",
+        "host_ms": 64.54696,
+        "count": 2148,
+        "avg_us": 30.05,
+        "max_us": 20935.39
+      },
+      {
+        "level": "acl",
+        "api": "aclnnContiguousGetWorkspaceSize",
+        "host_ms": 56.31136,
+        "count": 1248,
+        "avg_us": 45.121,
+        "max_us": 75.19
+      }
+    ],
+    "selected_host_apis": {
+      "aclrtSynchronizeStream": {
+        "level": "acl",
+        "api": "aclrtSynchronizeStream",
+        "host_ms": 953.52699,
+        "count": 2322,
+        "avg_us": 410.649,
+        "max_us": 55451.37
+      },
+      "launch": {
+        "level": "node",
+        "api": "launch",
+        "host_ms": 932.48266,
+        "count": 27711,
+        "avg_us": 33.65,
+        "max_us": 53100.37
+      },
+      "aclrtLaunchKernelWithHostArgs": {
+        "level": "acl",
+        "api": "aclrtLaunchKernelWithHostArgs",
+        "host_ms": 442.51342,
+        "count": 23779,
+        "avg_us": 18.609,
+        "max_us": 51132.09
+      },
+      "aclrtMemcpy": {
+        "level": "acl",
+        "api": "aclrtMemcpy",
+        "host_ms": 234.99791,
+        "count": 2322,
+        "avg_us": 101.205,
+        "max_us": 6225.62
+      },
+      "aclrtRecordEvent": {
+        "level": "acl",
+        "api": "aclrtRecordEvent",
+        "host_ms": 183.44828,
+        "count": 985,
+        "avg_us": 186.242,
+        "max_us": 47357.54
+      },
+      "aclrtMemcpyAsync": {
+        "level": "acl",
+        "api": "aclrtMemcpyAsync",
+        "host_ms": 64.54696,
+        "count": 2148,
+        "avg_us": 30.05,
+        "max_us": 20935.39
+      },
+      "aclrtWaitAndResetNotify": {
+        "level": "acl",
+        "api": "aclrtWaitAndResetNotify",
+        "host_ms": 52.83093,
+        "count": 852,
+        "avg_us": 62.008,
+        "max_us": 47733.8
+      },
+      "aclrtSynchronizeEvent": {
+        "level": "acl",
+        "api": "aclrtSynchronizeEvent",
+        "host_ms": 28.489369999999997,
+        "count": 53,
+        "avg_us": 537.535,
+        "max_us": 7409.0
+      },
+      "aclrtStreamWaitEvent": {
+        "level": "acl",
+        "api": "aclrtStreamWaitEvent",
+        "host_ms": 26.747310000000002,
+        "count": 620,
+        "avg_us": 43.141,
+        "max_us": 13420.22
+      },
+      "aclrtSynchronizeStreamWithTimeout": {
+        "level": "acl",
+        "api": "aclrtSynchronizeStreamWithTimeout",
+        "host_ms": 0.19222999999999998,
+        "count": 42,
+        "avg_us": 4.577,
+        "max_us": 9.26
+      }
+    },
+    "kernel_details_total_device_ms": 3635.666367000056,
+    "kernel_details_total_wait_ms": 7150.282658999944,
+    "step_trace": [
+      {
+        "Device_id": "0",
+        "Step": "",
+        "Computing": "1397366.977000029",
+        "Communication(Not Overlapped)": "1661176.684999999",
+        "Overlapped": "0.0",
+        "Communication": "1661176.684999999",
+        "Free": "5948063.945998349",
+        "Stage": "9006607.5",
+        "Bubble": "0",
+        "Communication(Not Overlapped and Exclude Receive)": "1661176.684999999",
+        "Preparing": "2994.5"
+      }
+    ]
+  },
+  "w8a8_tp1_rank0": {
+    "trace": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase2/w8a8_tp1_profile/opt_w8a8_tp1_n160/traces/opt_w8a8_tp1_rank0_119823_20261219113819489_ascend_pt",
+    "top_15_device_ops": [
+      {
+        "op": "QuantBatchMatmulV3",
+        "core": "MIX_AIC",
+        "count": 5408,
+        "device_ms": 751.051894,
+        "avg_us": 138.878,
+        "max_us": 2089.738,
+        "pct": 45.059,
+        "wait_ms": 20.354739999999854
+      },
+      {
+        "op": "MatMulV2",
+        "core": "AI_CORE",
+        "count": 2474,
+        "device_ms": 168.557795,
+        "avg_us": 68.132,
+        "max_us": 2088.498,
+        "pct": 10.113,
+        "wait_ms": 2.362283000000005
+      },
+      {
+        "op": "Transpose",
+        "core": "AI_VECTOR_CORE",
+        "count": 2592,
+        "device_ms": 70.332796,
+        "avg_us": 27.135,
+        "max_us": 147.677,
+        "pct": 4.22,
+        "wait_ms": 218.61951000000073
+      },
+      {
+        "op": "RecurrentGatedDeltaRule",
+        "core": "AI_VECTOR_CORE",
+        "count": 1152,
+        "device_ms": 58.731885999999996,
+        "avg_us": 50.983,
+        "max_us": 60.699,
+        "pct": 3.524,
+        "wait_ms": 0.06955399999999995
+      },
+      {
+        "op": "recompute_w_u_fwd_kernel",
+        "core": "MIX_AIC",
+        "count": 96,
+        "device_ms": 55.235875,
+        "avg_us": 575.374,
+        "max_us": 1038.339,
+        "pct": 3.314,
+        "wait_ms": 0.11181799999999997
+      },
+      {
+        "op": "ChunkGatedDeltaRuleFwdH",
+        "core": "MIX_AIC",
+        "count": 96,
+        "device_ms": 47.06046,
+        "avg_us": 490.213,
+        "max_us": 876.003,
+        "pct": 2.823,
+        "wait_ms": 0.5685810000000001
+      },
+      {
+        "op": "DynamicQuant",
+        "core": "AI_VECTOR_CORE",
+        "count": 5408,
+        "device_ms": 44.906003,
+        "avg_us": 8.304,
+        "max_us": 170.357,
+        "pct": 2.694,
+        "wait_ms": 9.403139999999764
+      },
+      {
+        "op": "SwiGlu",
+        "core": "AI_VECTOR_CORE",
+        "count": 1664,
+        "device_ms": 38.515149,
+        "avg_us": 23.146,
+        "max_us": 320.014,
+        "pct": 2.311,
+        "wait_ms": 1.5807129999999965
+      },
+      {
+        "op": "merge_16x16_to_64x64_inverse_kernel",
+        "core": "MIX_AIC",
+        "count": 96,
+        "device_ms": 37.440492,
+        "avg_us": 390.005,
+        "max_us": 725.266,
+        "pct": 2.246,
+        "wait_ms": 7.108251999999998
+      },
+      {
+        "op": "MatMulV3",
+        "core": "AI_CORE",
+        "count": 48,
+        "device_ms": 35.652488,
+        "avg_us": 742.76,
+        "max_us": 760.205,
+        "pct": 2.139,
+        "wait_ms": 0.002254
+      },
+      {
+        "op": "CausalConv1d",
+        "core": "MIX_AIC",
+        "count": 1248,
+        "device_ms": 34.561510000000006,
+        "avg_us": 27.694,
+        "max_us": 288.354,
+        "pct": 2.074,
+        "wait_ms": 1.548276999999997
+      },
+      {
+        "op": "Slice",
+        "core": "AI_VECTOR_CORE",
+        "count": 8816,
+        "device_ms": 30.634524000000003,
+        "avg_us": 3.475,
+        "max_us": 109.598,
+        "pct": 1.838,
+        "wait_ms": 1823.092057999997
+      },
+      {
+        "op": "AddRmsNormBias",
+        "core": "AI_VECTOR_CORE",
+        "count": 3328,
+        "device_ms": 29.944119999999998,
+        "avg_us": 8.998,
+        "max_us": 133.197,
+        "pct": 1.796,
+        "wait_ms": 0.2908319999999996
+      },
+      {
+        "op": "IndexPutV2",
+        "core": "AI_VECTOR_CORE",
+        "count": 96,
+        "device_ms": 29.482671999999997,
+        "avg_us": 307.111,
+        "max_us": 566.429,
+        "pct": 1.769,
+        "wait_ms": 0.135144
+      },
+      {
+        "op": "Index",
+        "core": "AI_VECTOR_CORE",
+        "count": 565,
+        "device_ms": 28.526049,
+        "avg_us": 50.489,
+        "max_us": 411.172,
+        "pct": 1.711,
+        "wait_ms": 11.500663999999972
+      }
+    ],
+    "top_15_wait_ops": [
+      {
+        "op": "chunk_scaled_dot_kkt_fwd_kernel",
+        "count": 96,
+        "device_ms": 9.726702000000003,
+        "wait_ms": 2389.8942429999984
+      },
+      {
+        "op": "Slice",
+        "count": 8816,
+        "device_ms": 30.634527000000265,
+        "wait_ms": 1823.092057999997
+      },
+      {
+        "op": "Transpose",
+        "count": 2592,
+        "device_ms": 70.33278999999993,
+        "wait_ms": 218.61951000000073
+      },
+      {
+        "op": "Cast",
+        "count": 2038,
+        "device_ms": 2.460345999999996,
+        "wait_ms": 63.26000100000013
+      },
+      {
+        "op": "l2norm_fwd_kernel2_loop",
+        "count": 192,
+        "device_ms": 2.948661,
+        "wait_ms": 56.60988699999997
+      },
+      {
+        "op": "SearchSorted",
+        "count": 18,
+        "device_ms": 0.7724839999999998,
+        "wait_ms": 53.650694
+      },
+      {
+        "op": "Sub",
+        "count": 1454,
+        "device_ms": 1.690731999999997,
+        "wait_ms": 48.035706
+      },
+      {
+        "op": "Add",
+        "count": 4332,
+        "device_ms": 7.114406999999977,
+        "wait_ms": 20.94793200000006
+      },
+      {
+        "op": "QuantBatchMatmulV3",
+        "count": 5408,
+        "device_ms": 751.0518659999998,
+        "wait_ms": 20.354739999999854
+      },
+      {
+        "op": "Fill",
+        "count": 130,
+        "device_ms": 0.160837,
+        "wait_ms": 19.36270499999999
+      },
+      {
+        "op": "solve_tril_16x16_kernel",
+        "count": 96,
+        "device_ms": 20.345998,
+        "wait_ms": 16.951798
+      },
+      {
+        "op": "Index",
+        "count": 565,
+        "device_ms": 28.526060000000026,
+        "wait_ms": 11.500663999999972
+      },
+      {
+        "op": "_clear_ssm_states_kernel",
+        "count": 96,
+        "device_ms": 3.6130679999999997,
+        "wait_ms": 9.512002999999998
+      },
+      {
+        "op": "DynamicQuant",
+        "count": 5408,
+        "device_ms": 44.90600999999997,
+        "wait_ms": 9.403139999999764
+      },
+      {
+        "op": "FusedGdnGating",
+        "count": 1248,
+        "device_ms": 6.896010999999996,
+        "wait_ms": 8.626281999999932
+      }
+    ],
+    "top_15_host_apis": [
+      {
+        "level": "acl",
+        "api": "aclrtSynchronizeEvent",
+        "host_ms": 391.64,
+        "count": 54,
+        "avg_us": 7252.593,
+        "max_us": 349571.89
+      },
+      {
+        "level": "acl",
+        "api": "aclrtSynchronizeStreamWithTimeout",
+        "host_ms": 353.38536,
+        "count": 66,
+        "avg_us": 5354.324,
+        "max_us": 348480.94
+      },
+      {
+        "level": "node",
+        "api": "launch",
+        "host_ms": 330.03141,
+        "count": 12222,
+        "avg_us": 27.003,
+        "max_us": 38407.7
+      },
+      {
+        "level": "acl",
+        "api": "aclnnCausalConv1d",
+        "host_ms": 212.77051,
+        "count": 1248,
+        "avg_us": 170.489,
+        "max_us": 14431.72
+      },
+      {
+        "level": "acl",
+        "api": "aclrtLaunchKernelWithHostArgs",
+        "host_ms": 209.11568,
+        "count": 11262,
+        "avg_us": 18.568,
+        "max_us": 38404.09
+      },
+      {
+        "level": "acl",
+        "api": "aclnnInplaceCopy",
+        "host_ms": 169.58751,
+        "count": 3112,
+        "avg_us": 54.495,
+        "max_us": 38416.41
+      },
+      {
+        "level": "acl",
+        "api": "aclnnContiguous",
+        "host_ms": 147.83579999999998,
+        "count": 1248,
+        "avg_us": 118.458,
+        "max_us": 1384.36
+      },
+      {
+        "level": "acl",
+        "api": "aclnnCausalConv1dGetWorkspaceSize",
+        "host_ms": 77.31024000000001,
+        "count": 1248,
+        "avg_us": 61.947,
+        "max_us": 767.68
+      },
+      {
+        "level": "acl",
+        "api": "aclnnContiguousGetWorkspaceSize",
+        "host_ms": 52.54558,
+        "count": 1248,
+        "avg_us": 42.104,
+        "max_us": 101.15
+      },
+      {
+        "level": "acl",
+        "api": "aclrtMemcpyAsync",
+        "host_ms": 34.22309,
+        "count": 732,
+        "avg_us": 46.753,
+        "max_us": 12575.3
+      },
+      {
+        "level": "acl",
+        "api": "aclnnUniqueConsecutive",
+        "host_ms": 26.59797,
+        "count": 18,
+        "avg_us": 1477.665,
+        "max_us": 5907.57
+      },
+      {
+        "level": "acl",
+        "api": "aclrtMemcpy",
+        "host_ms": 24.708080000000002,
+        "count": 18,
+        "avg_us": 1372.671,
+        "max_us": 5792.75
+      },
+      {
+        "level": "acl",
+        "api": "aclnnInnerFusedInferAttentionScore",
+        "host_ms": 24.61333,
+        "count": 416,
+        "avg_us": 59.167,
+        "max_us": 203.54
+      },
+      {
+        "level": "acl",
+        "api": "aclnnIndex",
+        "host_ms": 20.31364,
+        "count": 181,
+        "avg_us": 112.23,
+        "max_us": 16880.9
+      },
+      {
+        "level": "acl",
+        "api": "aclnnQuantMatmulWeightNz",
+        "host_ms": 19.93563,
+        "count": 416,
+        "avg_us": 47.922,
+        "max_us": 12610.62
+      }
+    ],
+    "selected_host_apis": {
+      "aclrtSynchronizeEvent": {
+        "level": "acl",
+        "api": "aclrtSynchronizeEvent",
+        "host_ms": 391.64,
+        "count": 54,
+        "avg_us": 7252.593,
+        "max_us": 349571.89
+      },
+      "aclrtSynchronizeStreamWithTimeout": {
+        "level": "acl",
+        "api": "aclrtSynchronizeStreamWithTimeout",
+        "host_ms": 353.38536,
+        "count": 66,
+        "avg_us": 5354.324,
+        "max_us": 348480.94
+      },
+      "launch": {
+        "level": "node",
+        "api": "launch",
+        "host_ms": 330.03141,
+        "count": 12222,
+        "avg_us": 27.003,
+        "max_us": 38407.7
+      },
+      "aclrtLaunchKernelWithHostArgs": {
+        "level": "acl",
+        "api": "aclrtLaunchKernelWithHostArgs",
+        "host_ms": 209.11568,
+        "count": 11262,
+        "avg_us": 18.568,
+        "max_us": 38404.09
+      },
+      "aclrtMemcpyAsync": {
+        "level": "acl",
+        "api": "aclrtMemcpyAsync",
+        "host_ms": 34.22309,
+        "count": 732,
+        "avg_us": 46.753,
+        "max_us": 12575.3
+      },
+      "aclrtMemcpy": {
+        "level": "acl",
+        "api": "aclrtMemcpy",
+        "host_ms": 24.708080000000002,
+        "count": 18,
+        "avg_us": 1372.671,
+        "max_us": 5792.75
+      },
+      "aclrtRecordEvent": {
+        "level": "acl",
+        "api": "aclrtRecordEvent",
+        "host_ms": 1.7861500000000001,
+        "count": 134,
+        "avg_us": 13.329,
+        "max_us": 49.06
+      },
+      "aclrtSynchronizeStream": {
+        "level": "acl",
+        "api": "aclrtSynchronizeStream",
+        "host_ms": 0.8563999999999999,
+        "count": 18,
+        "avg_us": 47.578,
+        "max_us": 72.31
+      },
+      "aclrtStreamWaitEvent": {
+        "level": "acl",
+        "api": "aclrtStreamWaitEvent",
+        "host_ms": 0.60285,
+        "count": 52,
+        "avg_us": 11.593,
+        "max_us": 28.99
+      }
+    },
+    "kernel_details_total_device_ms": 1666.8115410000737,
+    "kernel_details_total_wait_ms": 4827.98992299991,
+    "step_trace": [
+      {
+        "Device_id": "0",
+        "Step": "",
+        "Computing": "1666786.9840000845",
+        "Communication(Not Overlapped)": "0",
+        "Overlapped": "0",
+        "Communication": "0",
+        "Free": "4837566.7589991465",
+        "Stage": "6504353.75",
+        "Bubble": "0",
+        "Communication(Not Overlapped and Exclude Receive)": "0",
+        "Preparing": "10761.75"
+      }
+    ]
+  }
+}

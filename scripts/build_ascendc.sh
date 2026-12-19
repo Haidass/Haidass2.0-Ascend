@@ -21,7 +21,7 @@ KERNEL_INCLUDES=(
     -I$A/aarch64-linux/asc/include/highlevel_api
 )
 HOST_INCLUDES=(
-    -I$ROOT/csrc/ascendc
+    -I$ROOT/csrc/haidass
     -I$A/aarch64-linux/include
     -I$TORCH_HOME/include
     -I$TORCH_HOME/include/torch/csrc/api/include
@@ -30,12 +30,12 @@ HOST_INCLUDES=(
 )
 
 $BISHENG "${DEVICE_FLAGS[@]}" "${KERNEL_INCLUDES[@]}" \
-    -c "$ROOT/csrc/ascendc/haidass_kernels.cpp" -o "$BUILD/haidass_kernels.o"
+    -c "$ROOT/csrc/haidass/haidass_kernels.cpp" -o "$BUILD/haidass_kernels.o"
 $BISHENG "${DEVICE_FLAGS[@]}" "${HOST_INCLUDES[@]}" \
-    -c "$ROOT/csrc/ascendc/haidass_launch.cpp" -o "$BUILD/haidass_launch.o"
+    -c "$ROOT/csrc/haidass/haidass_launch.cpp" -o "$BUILD/haidass_launch.o"
 g++ -std=c++17 -O2 -fPIC -D_GLIBCXX_USE_CXX11_ABI=$ABI \
     -DTORCH_EXTENSION_NAME=haidass_ascend_c "${HOST_INCLUDES[@]}" \
-    -c "$ROOT/csrc/ascendc/haidass_extension.cpp" -o "$BUILD/haidass_extension.o"
+    -c "$ROOT/csrc/haidass/haidass_extension.cpp" -o "$BUILD/haidass_extension.o"
 
 g++ -shared "$BUILD/haidass_extension.o" "$BUILD/haidass_launch.o" \
     "$BUILD/haidass_kernels.o" -o "$ROOT/haidass_ascend_c$EXT_SUFFIX" \
