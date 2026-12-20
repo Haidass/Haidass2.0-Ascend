@@ -1,0 +1,182 @@
+{
+  "model": "Qwen3.8-27B-w8a8",
+  "device": "physical die 0",
+  "dtype": "bfloat16",
+  "batches": [
+    1,
+    8,
+    32,
+    96
+  ],
+  "requirements": {
+    "int8_output": "bitwise exact",
+    "fp32_scale_max_abs_diff": 0.0,
+    "residual_or_x_out": "bitwise exact",
+    "aclgraph": "capture succeeds and replay matches the eager baseline"
+  },
+  "schemas": {
+    "npu_add_rms_norm_dynamic_quant": "npu::npu_add_rms_norm_dynamic_quant(Tensor x1, Tensor x2, Tensor gamma, *, Tensor? smooth_scale1=None, Tensor? smooth_scale2=None, Tensor? beta=None, float epsilon=9.9999999999999995e-07, bool[2] output_mask=[], ScalarType? y_dtype=None) -> (Tensor, Tensor, Tensor, Tensor, Tensor)",
+    "npu_swiglu_quant": "npu::npu_swiglu_quant(Tensor x, *, Tensor? smooth_scales=None, Tensor? offsets=None, Tensor? group_index=None, bool activate_left=False, int quant_mode=0, int group_list_type=0, ScalarType? dst_type=None) -> (Tensor, Tensor)"
+  },
+  "native_constraints": {
+    "npu_add_rms_norm_dynamic_quant": "BF16/FP16; gamma length equals the final dimension; five outputs",
+    "npu_swiglu_quant": "input tail dimension must be even and <= 8192; dynamic mode is quant_mode=1",
+    "model_swiglu_input_tail_dimension": 34816
+  },
+  "candidates": {
+    "add_rms_norm_dynamic_quant": {
+      "cases": [
+        {
+          "batch": 1,
+          "numeric_passed": false,
+          "aclgraph_capture_passed": true,
+          "aclgraph_replay_passed": false,
+          "passed": false,
+          "eager": {
+            "int8_exact": false,
+            "int8_mismatch_count": 274,
+            "fp32_scale_max_abs_diff": 6.616115570068359e-06,
+            "fp32_scale_bitwise_exact": false,
+            "x_out_bitwise_exact": true,
+            "passed": false
+          },
+          "replay": {
+            "int8_exact": false,
+            "int8_mismatch_count": 252,
+            "fp32_scale_max_abs_diff": 1.1142343282699585e-05,
+            "fp32_scale_bitwise_exact": false,
+            "x_out_bitwise_exact": true,
+            "passed": false
+          }
+        },
+        {
+          "batch": 8,
+          "numeric_passed": false,
+          "aclgraph_capture_passed": true,
+          "aclgraph_replay_passed": false,
+          "passed": false,
+          "eager": {
+            "int8_exact": false,
+            "int8_mismatch_count": 3334,
+            "fp32_scale_max_abs_diff": 0.00016394630074501038,
+            "fp32_scale_bitwise_exact": false,
+            "x_out_bitwise_exact": true,
+            "passed": false
+          },
+          "replay": {
+            "int8_exact": false,
+            "int8_mismatch_count": 2455,
+            "fp32_scale_max_abs_diff": 0.00014624744653701782,
+            "fp32_scale_bitwise_exact": false,
+            "x_out_bitwise_exact": true,
+            "passed": false
+          }
+        },
+        {
+          "batch": 32,
+          "numeric_passed": false,
+          "aclgraph_capture_passed": true,
+          "aclgraph_replay_passed": false,
+          "passed": false,
+          "eager": {
+            "int8_exact": false,
+            "int8_mismatch_count": 13332,
+            "fp32_scale_max_abs_diff": 0.00025809183716773987,
+            "fp32_scale_bitwise_exact": false,
+            "x_out_bitwise_exact": true,
+            "passed": false
+          },
+          "replay": {
+            "int8_exact": false,
+            "int8_mismatch_count": 12312,
+            "fp32_scale_max_abs_diff": 0.0002723187208175659,
+            "fp32_scale_bitwise_exact": false,
+            "x_out_bitwise_exact": true,
+            "passed": false
+          }
+        },
+        {
+          "batch": 96,
+          "numeric_passed": false,
+          "aclgraph_capture_passed": true,
+          "aclgraph_replay_passed": false,
+          "passed": false,
+          "eager": {
+            "int8_exact": false,
+            "int8_mismatch_count": 39155,
+            "fp32_scale_max_abs_diff": 0.00028633326292037964,
+            "fp32_scale_bitwise_exact": false,
+            "x_out_bitwise_exact": true,
+            "passed": false
+          },
+          "replay": {
+            "int8_exact": false,
+            "int8_mismatch_count": 39092,
+            "fp32_scale_max_abs_diff": 0.00026316195726394653,
+            "fp32_scale_bitwise_exact": false,
+            "x_out_bitwise_exact": true,
+            "passed": false
+          }
+        }
+      ],
+      "passed": false,
+      "e2e_eligible": false
+    },
+    "swiglu_dynamic_quant": {
+      "cases": [
+        {
+          "batch": 1,
+          "numeric_passed": false,
+          "aclgraph_capture_passed": false,
+          "aclgraph_replay_passed": false,
+          "passed": false,
+          "eager_error": {
+            "type": "RuntimeError",
+            "message": "x last dim size should not be larger than 8192, but got 34816\n[ERROR] 2026-12-20-02:45:39 (PID:80, Device:0, RankID:-1) ERR01001 OPS invalid parameter",
+            "traceback": "Traceback (most recent call last):\n  File \"/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/overlays/w8a8_norm_swiglu_fuse/standalone_check.py\", line 99, in run_candidate\n    fused_outputs = fused_fn(*inputs)\n                    ^^^^^^^^^^^^^^^^^\n  File \"/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/overlays/w8a8_norm_swiglu_fuse/standalone_check.py\", line 188, in swiglu_fused\n    return torch_npu.npu_swiglu_quant(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/_ops.py\", line 1209, in __call__\n    return self._op(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^\nRuntimeError: x last dim size should not be larger than 8192, but got 34816\n[ERROR] 2026-12-20-02:45:39 (PID:80, Device:0, RankID:-1) ERR01001 OPS invalid parameter\n"
+          }
+        },
+        {
+          "batch": 8,
+          "numeric_passed": false,
+          "aclgraph_capture_passed": false,
+          "aclgraph_replay_passed": false,
+          "passed": false,
+          "eager_error": {
+            "type": "RuntimeError",
+            "message": "x last dim size should not be larger than 8192, but got 34816\n[ERROR] 2026-12-20-02:45:39 (PID:80, Device:0, RankID:-1) ERR01001 OPS invalid parameter",
+            "traceback": "Traceback (most recent call last):\n  File \"/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/overlays/w8a8_norm_swiglu_fuse/standalone_check.py\", line 99, in run_candidate\n    fused_outputs = fused_fn(*inputs)\n                    ^^^^^^^^^^^^^^^^^\n  File \"/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/overlays/w8a8_norm_swiglu_fuse/standalone_check.py\", line 188, in swiglu_fused\n    return torch_npu.npu_swiglu_quant(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/_ops.py\", line 1209, in __call__\n    return self._op(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^\nRuntimeError: x last dim size should not be larger than 8192, but got 34816\n[ERROR] 2026-12-20-02:45:39 (PID:80, Device:0, RankID:-1) ERR01001 OPS invalid parameter\n"
+          }
+        },
+        {
+          "batch": 32,
+          "numeric_passed": false,
+          "aclgraph_capture_passed": false,
+          "aclgraph_replay_passed": false,
+          "passed": false,
+          "eager_error": {
+            "type": "RuntimeError",
+            "message": "x last dim size should not be larger than 8192, but got 34816\n[ERROR] 2026-12-20-02:45:39 (PID:80, Device:0, RankID:-1) ERR01001 OPS invalid parameter",
+            "traceback": "Traceback (most recent call last):\n  File \"/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/overlays/w8a8_norm_swiglu_fuse/standalone_check.py\", line 99, in run_candidate\n    fused_outputs = fused_fn(*inputs)\n                    ^^^^^^^^^^^^^^^^^\n  File \"/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/overlays/w8a8_norm_swiglu_fuse/standalone_check.py\", line 188, in swiglu_fused\n    return torch_npu.npu_swiglu_quant(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/_ops.py\", line 1209, in __call__\n    return self._op(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^\nRuntimeError: x last dim size should not be larger than 8192, but got 34816\n[ERROR] 2026-12-20-02:45:39 (PID:80, Device:0, RankID:-1) ERR01001 OPS invalid parameter\n"
+          }
+        },
+        {
+          "batch": 96,
+          "numeric_passed": false,
+          "aclgraph_capture_passed": false,
+          "aclgraph_replay_passed": false,
+          "passed": false,
+          "eager_error": {
+            "type": "RuntimeError",
+            "message": "x last dim size should not be larger than 8192, but got 34816\n[ERROR] 2026-12-20-02:45:40 (PID:80, Device:0, RankID:-1) ERR01001 OPS invalid parameter",
+            "traceback": "Traceback (most recent call last):\n  File \"/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/overlays/w8a8_norm_swiglu_fuse/standalone_check.py\", line 99, in run_candidate\n    fused_outputs = fused_fn(*inputs)\n                    ^^^^^^^^^^^^^^^^^\n  File \"/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/overlays/w8a8_norm_swiglu_fuse/standalone_check.py\", line 188, in swiglu_fused\n    return torch_npu.npu_swiglu_quant(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/torch/_ops.py\", line 1209, in __call__\n    return self._op(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^\nRuntimeError: x last dim size should not be larger than 8192, but got 34816\n[ERROR] 2026-12-20-02:45:40 (PID:80, Device:0, RankID:-1) ERR01001 OPS invalid parameter\n"
+          }
+        }
+      ],
+      "passed": false,
+      "e2e_eligible": false
+    }
+  },
+  "completed": true,
+  "passing_candidates": []
+}

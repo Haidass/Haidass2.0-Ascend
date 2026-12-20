@@ -1,0 +1,32 @@
+diff --git a/scripts/zh90/serve.sh b/scripts/zh90/serve.sh
+index 1b6d4f2..7a42a10 100644
+--- a/scripts/zh90/serve.sh
++++ b/scripts/zh90/serve.sh
+@@ -14,5 +14,13 @@ for d in "${ids[@]}";do if fuser "/dev/davinci$d" >/dev/null 2>&1;then exit 78;f
+ if test -s "$q/ready.json";then mv "$q/ready.json" "$q/ready-$(date +%s%N).json";fi
+ devices "${ids[@]}"
++if [[ "${USE_GDN_OPT:-0}" == 1 ]];then
++ flags+=(
++  -v /mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt:/work/teacher_opt:ro
++  -e USE_GDN_OPT=1
++  -e GPU_MEM_UTIL -e MAX_NUM_SEQS -e MAX_NUM_BATCHED_TOKENS -e CAPTURE_SIZES
++  -e PHASE2_GDN_OVERLAY -e GDN_EXTENSION_PATH
++ )
++fi
+ docker run "${flags[@]}" -v "$model:/weights:ro" -e VLLM_HOST_IP=127.0.0.1 -e VLLM_WORKER_MULTIPROC_METHOD=spawn -e VLLM_USE_MODELSCOPE=false -e JOB="$job" -e W="$w" -e TP="$tp" -e NAME="$name" -e GRAPH="$graph" -e QUANTIZATION="$quant" -e QUEUE_ROOT="$q" -e HCCL_IF_BASE_PORT=$((45600+w*350)) 5540ea7bdcc4 -c '
+  exec >> "logs/$JOB.log" 2>&1
+  export LD_LIBRARY_PATH=/usr/local/Ascend/driver/lib64:/usr/local/Ascend/driver/lib64/common:/usr/local/Ascend/driver/lib64/driver:$LD_LIBRARY_PATH
+diff --git a/scripts/zh90/serve_fast.sh b/scripts/zh90/serve_fast.sh
+index 8cb46de..f12cc9c 100755
+--- a/scripts/zh90/serve_fast.sh
++++ b/scripts/zh90/serve_fast.sh
+@@ -2,5 +2,9 @@
+ set -euo pipefail
+ 
++if [[ "${USE_GDN_OPT:-0}" == 1 ]];then
++    exec bash /work/teacher_opt/rollout/serve_fast_opt.sh
++fi
++
+ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ TP=${TP:-2}
+ if [[ "$TP" == 1 ]]; then

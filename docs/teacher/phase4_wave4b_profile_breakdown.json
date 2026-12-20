@@ -1,0 +1,825 @@
+{
+  "source_profile": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase3/profile/run_20261220_013357/profile/opt_w8a8_tp1_n8/traces/opt_w8a8_tp1_rank0_1048_20261219173748591_ascend_pt/ASCEND_PROFILER_OUTPUT",
+  "scope": "CPU-only analysis of the Phase 3 pre-weight-cache profile; no NPU work performed for this artifact",
+  "top10_device_ops": [
+    {
+      "op_type": "QuantBatchMatmulV3",
+      "count": 5408,
+      "total_ms": 748.498563,
+      "device_share_pct": 45.79,
+      "execution": {
+        "decode_ms": 427.418524,
+        "prefill_ms": 321.080059,
+        "basis": "static batch 1/8 versus dynamic 509/3462-token shapes"
+      },
+      "op_state_raw": {
+        "dynamic": {
+          "count": 416,
+          "total_ms": 321.080059
+        },
+        "static": {
+          "count": 4992,
+          "total_ms": 427.418524
+        }
+      }
+    },
+    {
+      "op_type": "MatMulV2",
+      "count": 2474,
+      "total_ms": 166.983883,
+      "device_share_pct": 10.215,
+      "execution": {
+        "decode_ms": 101.732894,
+        "dynamic_lm_head_batch8_ms": 44.719385,
+        "prefill_and_other_ms": 20.531604,
+        "basis": "static GDN projections; lm_head remains a dynamic operator"
+      },
+      "op_state_raw": {
+        "dynamic": {
+          "count": 170,
+          "total_ms": 65.251
+        },
+        "static": {
+          "count": 2304,
+          "total_ms": 101.732894
+        }
+      }
+    },
+    {
+      "op_type": "Transpose",
+      "count": 2592,
+      "total_ms": 67.915101,
+      "device_share_pct": 4.155,
+      "execution": {
+        "decode_ms_after_weight_cache": 0.0,
+        "remaining_prefill_ms": 42.05594,
+        "removed_decode_ms": 23.847338,
+        "removed_prefill_ms": 2.011823,
+        "basis": "all remaining shapes are dynamic prefill/state layouts"
+      },
+      "op_state_raw": {
+        "dynamic": {
+          "count": 1440,
+          "total_ms": 44.067766
+        },
+        "static": {
+          "count": 1152,
+          "total_ms": 23.847338
+        }
+      }
+    },
+    {
+      "op_type": "RecurrentGatedDeltaRule",
+      "count": 1152,
+      "total_ms": 61.992262,
+      "device_share_pct": 3.792,
+      "execution": {
+        "decode_ms": 61.992273,
+        "prefill_ms": 0.0,
+        "basis": "static decode recurrent calls"
+      },
+      "op_state_raw": {
+        "static": {
+          "count": 1152,
+          "total_ms": 61.992273
+        }
+      }
+    },
+    {
+      "op_type": "recompute_w_u_fwd_kernel",
+      "count": 96,
+      "total_ms": 55.379214,
+      "device_share_pct": 3.388,
+      "execution": {
+        "decode_ms": 0.0,
+        "prefill_ms": 55.379205,
+        "basis": "509/3462-token prefill shapes despite static Triton OP State"
+      },
+      "op_state_raw": {
+        "static": {
+          "count": 96,
+          "total_ms": 55.379205
+        }
+      }
+    },
+    {
+      "op_type": "ChunkGatedDeltaRuleFwdH",
+      "count": 96,
+      "total_ms": 46.592929,
+      "device_share_pct": 2.85,
+      "execution": {
+        "decode_ms": 0.0,
+        "prefill_ms": 46.592932,
+        "basis": "dynamic prefill kernel"
+      },
+      "op_state_raw": {
+        "dynamic": {
+          "count": 96,
+          "total_ms": 46.592932
+        }
+      }
+    },
+    {
+      "op_type": "DynamicQuant",
+      "count": 5408,
+      "total_ms": 45.690069,
+      "device_share_pct": 2.795,
+      "execution": {
+        "decode_ms": 21.544213,
+        "prefill_ms": 24.145812,
+        "basis": "static batch 1/8 versus dynamic prefill shapes"
+      },
+      "op_state_raw": {
+        "dynamic": {
+          "count": 416,
+          "total_ms": 24.145812
+        },
+        "static": {
+          "count": 4992,
+          "total_ms": 21.544213
+        }
+      }
+    },
+    {
+      "op_type": "SwiGlu",
+      "count": 1664,
+      "total_ms": 39.43257,
+      "device_share_pct": 2.412,
+      "execution": {
+        "decode_ms": 17.127455,
+        "prefill_ms": 22.305119,
+        "basis": "static batch 1/8 versus dynamic prefill shapes"
+      },
+      "op_state_raw": {
+        "dynamic": {
+          "count": 128,
+          "total_ms": 22.305119
+        },
+        "static": {
+          "count": 1536,
+          "total_ms": 17.127455
+        }
+      }
+    },
+    {
+      "op_type": "merge_16x16_to_64x64_inverse_kernel",
+      "count": 96,
+      "total_ms": 35.689386,
+      "device_share_pct": 2.183,
+      "execution": {
+        "decode_ms": 0.0,
+        "prefill_ms": 35.68938,
+        "basis": "509/3462-token prefill shapes despite static Triton OP State"
+      },
+      "op_state_raw": {
+        "static": {
+          "count": 96,
+          "total_ms": 35.68938
+        }
+      }
+    },
+    {
+      "op_type": "CausalConv1d",
+      "count": 1248,
+      "total_ms": 35.612929,
+      "device_share_pct": 2.179,
+      "execution": {
+        "decode_ms": 19.486763,
+        "prefill_ms": 16.12616,
+        "basis": "static decode versus dynamic prefill shapes"
+      },
+      "op_state_raw": {
+        "dynamic": {
+          "count": 96,
+          "total_ms": 16.12616
+        },
+        "static": {
+          "count": 1152,
+          "total_ms": 19.486763
+        }
+      }
+    }
+  ],
+  "matmul_v2": {
+    "total_ms": 166.983883,
+    "modules": [
+      {
+        "module": "GDN out_proj",
+        "quant_description": "FLOAT for all 48 GDN layers",
+        "decode_ms": 87.613691,
+        "all_profile_ms": 95.729385,
+        "source": "vllm_ascend/ops/gdn.py:384",
+        "shape": "[tokens,6144] x [5120,6144] -> [tokens,5120] BF16"
+      },
+      {
+        "module": "GDN in_proj_ba (in_proj_b + in_proj_a)",
+        "quant_description": "FLOAT for all 48 GDN layers",
+        "decode_ms": 14.119203,
+        "all_profile_ms": 18.491364,
+        "source": "vllm_ascend/ops/gdn.py:321",
+        "shape": "[tokens,5120] x [96,5120] -> [tokens,96] BF16"
+      },
+      {
+        "module": "lm_head",
+        "quant_description": "FLOAT",
+        "decode_batch8_ms": 44.719385,
+        "all_profile_ms": 52.763145,
+        "source": "qwen3_5.py:477",
+        "shape": "[tokens,5120] x [248320,5120] -> [tokens,248320] BF16"
+      }
+    ],
+    "shape_groups": [
+      {
+        "op_state": "static",
+        "input_shapes": "\"8,6144;5120,6144\"",
+        "input_dtypes": "DT_BF16;DT_BF16",
+        "output_shapes": "\"8,5120\"",
+        "output_dtypes": "DT_BF16",
+        "count": 1104,
+        "total_ms": 84.596809
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"8,5120;248320,5120\"",
+        "input_dtypes": "DT_BF16;DT_BF16",
+        "output_shapes": "\"8,248320\"",
+        "output_dtypes": "DT_BF16",
+        "count": 22,
+        "total_ms": 44.719385
+      },
+      {
+        "op_state": "static",
+        "input_shapes": "\"8,5120;96,5120\"",
+        "input_dtypes": "DT_BF16;DT_BF16",
+        "output_shapes": "\"8,96\"",
+        "output_dtypes": "DT_BF16",
+        "count": 1104,
+        "total_ms": 13.541337
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"509,6144;5120,6144\"",
+        "input_dtypes": "DT_BF16;DT_BF16",
+        "output_shapes": "\"509,5120\"",
+        "output_dtypes": "DT_BF16",
+        "count": 48,
+        "total_ms": 8.115694
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"7,5120;248320,5120\"",
+        "input_dtypes": "DT_BF16;DT_BF16",
+        "output_shapes": "\"7,248320\"",
+        "output_dtypes": "DT_BF16",
+        "count": 2,
+        "total_ms": 4.044959
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"1,5120;248320,5120\"",
+        "input_dtypes": "DT_BF16;DT_BF16",
+        "output_shapes": "\"1,248320\"",
+        "output_dtypes": "DT_BF16",
+        "count": 2,
+        "total_ms": 3.998801
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"3462,5120;96,5120\"",
+        "input_dtypes": "DT_BF16;DT_BF16",
+        "output_shapes": "\"3462,96\"",
+        "output_dtypes": "DT_BF16",
+        "count": 48,
+        "total_ms": 3.499232
+      },
+      {
+        "op_state": "static",
+        "input_shapes": "\"1,6144;5120,6144\"",
+        "input_dtypes": "DT_BF16;DT_BF16",
+        "output_shapes": "\"1,5120\"",
+        "output_dtypes": "DT_BF16",
+        "count": 48,
+        "total_ms": 3.016882
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"509,5120;96,5120\"",
+        "input_dtypes": "DT_BF16;DT_BF16",
+        "output_shapes": "\"509,96\"",
+        "output_dtypes": "DT_BF16",
+        "count": 48,
+        "total_ms": 0.872929
+      },
+      {
+        "op_state": "static",
+        "input_shapes": "\"1,5120;96,5120\"",
+        "input_dtypes": "DT_BF16;DT_BF16",
+        "output_shapes": "\"1,96\"",
+        "output_dtypes": "DT_BF16",
+        "count": 48,
+        "total_ms": 0.577866
+      }
+    ],
+    "already_w8a8": {
+      "GDN in_proj_qkvz including in_proj_z": "[tokens,5120] -> [tokens,16384]",
+      "full-attention projections": "qkv [tokens,5120] -> [tokens,14336]; out [tokens,6144] -> [tokens,5120]",
+      "MLP": "gate_up [tokens,5120] -> [tokens,34816]; down [tokens,17408] -> [tokens,5120]"
+    },
+    "lossless_assessment": "The three BF16 modules are explicitly FLOAT in quant_model_description.json. Requantizing them would change arithmetic and requires an accuracy study; no lossless quantization claim is made."
+  },
+  "transpose_after_weight_cache": {
+    "original_total_ms": 67.915101,
+    "removed_conv_weight_total_ms": 25.859161,
+    "removed_conv_weight_decode_ms": 23.847338,
+    "remaining_total_ms": 42.05594,
+    "remaining_decode_ms": 0.0,
+    "remaining_shape_groups": [
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"48,3462,128;3\"",
+        "input_dtypes": "DT_BF16;INT64",
+        "output_shapes": "\"3462,48,128\"",
+        "output_dtypes": "DT_BF16",
+        "count": 96,
+        "total_ms": 7.199437,
+        "candidate_sources": [
+          "vllm_ascend/ops/triton/fla/chunk.py:184-185"
+        ],
+        "mapping_basis": "shape plus adjacent kernel sequence in kernel_details.csv"
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"48,57,128,128;4\"",
+        "input_dtypes": "DT_BF16;INT64",
+        "output_shapes": "\"57,48,128,128\"",
+        "output_dtypes": "DT_BF16",
+        "count": 48,
+        "total_ms": 6.9731,
+        "candidate_sources": [
+          "vllm_ascend/ops/triton/fla/chunk.py:186"
+        ],
+        "mapping_basis": "shape plus adjacent kernel sequence in kernel_details.csv"
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"3462,48,128;3\"",
+        "input_dtypes": "DT_BF16;INT64",
+        "output_shapes": "\"48,3462,128\"",
+        "output_dtypes": "DT_BF16",
+        "count": 96,
+        "total_ms": 4.631026,
+        "candidate_sources": [
+          "vllm_ascend/ops/triton/fla/chunk.py:91-92"
+        ],
+        "mapping_basis": "shape plus adjacent kernel sequence in kernel_details.csv"
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"3462,16,128;3\"",
+        "input_dtypes": "DT_BF16;INT64",
+        "output_shapes": "\"16,3462,128\"",
+        "output_dtypes": "DT_BF16",
+        "count": 96,
+        "total_ms": 4.181939,
+        "candidate_sources": [
+          "vllm_ascend/ops/triton/fla/chunk.py:90,94"
+        ],
+        "mapping_basis": "shape plus adjacent kernel sequence in kernel_details.csv"
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"8,48,128,128;4\"",
+        "input_dtypes": "FLOAT;INT64",
+        "output_shapes": "\"8,48,128,128\"",
+        "output_dtypes": "FLOAT",
+        "count": 96,
+        "total_ms": 3.809963,
+        "candidate_sources": [
+          "vllm_ascend/ops/gdn.py:679",
+          "vllm_ascend/ops/gdn.py:694-695"
+        ],
+        "mapping_basis": "shape plus adjacent kernel sequence in kernel_details.csv"
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"509,16,128;3\"",
+        "input_dtypes": "DT_BF16;INT64",
+        "output_shapes": "\"16,509,128\"",
+        "output_dtypes": "DT_BF16",
+        "count": 96,
+        "total_ms": 2.579846,
+        "candidate_sources": [
+          "vllm_ascend/ops/triton/fla/chunk.py:90,94"
+        ],
+        "mapping_basis": "shape plus adjacent kernel sequence in kernel_details.csv"
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"3462,48;2\"",
+        "input_dtypes": "FLOAT;INT64",
+        "output_shapes": "\"48,3462\"",
+        "output_dtypes": "FLOAT",
+        "count": 144,
+        "total_ms": 2.13566,
+        "candidate_sources": [
+          "vllm_ascend/ops/triton/fla/chunk_scaled_dot_kkt.py:143",
+          "vllm_ascend/ops/triton/fla/wy_fast.py:121",
+          "vllm_ascend/ops/triton/fla/chunk.py:93"
+        ],
+        "mapping_basis": "shape plus adjacent kernel sequence in kernel_details.csv"
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"509,48;2\"",
+        "input_dtypes": "FLOAT;INT64",
+        "output_shapes": "\"48,509\"",
+        "output_dtypes": "FLOAT",
+        "count": 144,
+        "total_ms": 1.955339,
+        "candidate_sources": [
+          "vllm_ascend/ops/triton/fla/chunk_scaled_dot_kkt.py:143",
+          "vllm_ascend/ops/triton/fla/wy_fast.py:121",
+          "vllm_ascend/ops/triton/fla/chunk.py:93"
+        ],
+        "mapping_basis": "shape plus adjacent kernel sequence in kernel_details.csv"
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"48,509,128;3\"",
+        "input_dtypes": "DT_BF16;INT64",
+        "output_shapes": "\"509,48,128\"",
+        "output_dtypes": "DT_BF16",
+        "count": 96,
+        "total_ms": 1.702046,
+        "candidate_sources": [
+          "vllm_ascend/ops/triton/fla/chunk.py:184-185"
+        ],
+        "mapping_basis": "shape plus adjacent kernel sequence in kernel_details.csv"
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"3462,48;2\"",
+        "input_dtypes": "DT_BF16;INT64",
+        "output_shapes": "\"48,3462\"",
+        "output_dtypes": "DT_BF16",
+        "count": 96,
+        "total_ms": 1.640872,
+        "candidate_sources": [
+          "vllm_ascend/ops/triton/fla/chunk_scaled_dot_kkt.py:142",
+          "vllm_ascend/ops/triton/fla/wy_fast.py:120"
+        ],
+        "mapping_basis": "shape plus adjacent kernel sequence in kernel_details.csv"
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"48,128,128;3\"",
+        "input_dtypes": "FLOAT;INT64",
+        "output_shapes": "\"48,128,128\"",
+        "output_dtypes": "FLOAT",
+        "count": 96,
+        "total_ms": 1.490072,
+        "candidate_sources": [
+          "vllm_ascend/ops/gdn.py:679",
+          "vllm_ascend/ops/gdn.py:694-695"
+        ],
+        "mapping_basis": "shape plus adjacent kernel sequence in kernel_details.csv"
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"509,48;2\"",
+        "input_dtypes": "DT_BF16;INT64",
+        "output_shapes": "\"48,509\"",
+        "output_dtypes": "DT_BF16",
+        "count": 96,
+        "total_ms": 1.45431,
+        "candidate_sources": [
+          "vllm_ascend/ops/triton/fla/chunk_scaled_dot_kkt.py:142",
+          "vllm_ascend/ops/triton/fla/wy_fast.py:120"
+        ],
+        "mapping_basis": "shape plus adjacent kernel sequence in kernel_details.csv"
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"509,48,128;3\"",
+        "input_dtypes": "DT_BF16;INT64",
+        "output_shapes": "\"48,509,128\"",
+        "output_dtypes": "DT_BF16",
+        "count": 96,
+        "total_ms": 1.424772,
+        "candidate_sources": [
+          "vllm_ascend/ops/triton/fla/chunk.py:91-92"
+        ],
+        "mapping_basis": "shape plus adjacent kernel sequence in kernel_details.csv"
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"48,8,128,128;4\"",
+        "input_dtypes": "DT_BF16;INT64",
+        "output_shapes": "\"8,48,128,128\"",
+        "output_dtypes": "DT_BF16",
+        "count": 48,
+        "total_ms": 0.877561,
+        "candidate_sources": [
+          "vllm_ascend/ops/triton/fla/chunk.py:186"
+        ],
+        "mapping_basis": "shape plus adjacent kernel sequence in kernel_details.csv"
+      }
+    ],
+    "source_mapping": [
+      {
+        "shapes": "509/3462 token Q/K/V/W/U/G layouts and reverses",
+        "source": "vllm_ascend/ops/triton/fla/chunk.py:90-94,184-186"
+      },
+      {
+        "shapes": "initial/final recurrent state layouts",
+        "source": "vllm_ascend/ops/gdn.py:679,694-695"
+      },
+      {
+        "shapes": "beta and cumulative-g layouts",
+        "source": "vllm_ascend/ops/triton/fla/wy_fast.py:120-121; chunk_scaled_dot_kkt.py:142-143; chunk.py:93"
+      }
+    ],
+    "assessment": "No additional static-weight decode transpose remains. Eliminating these activation/state conversions requires kernel layout changes and fresh prefill parity checks."
+  },
+  "fusion_eligibility": {
+    "add_rms_norm_dynamic_quant": {
+      "decode_add_rms_norm_ms": 10.767309,
+      "decode_dynamic_quant_5120_ms": 11.561416,
+      "combined_decode_ms": 22.328725,
+      "exact_shapes": "[8/1,5120] BF16 + residual + [5120] weight, epsilon 1e-6, INT8 output and FLOAT per-token scale",
+      "native_op": "torch.ops.npu.npu_add_rms_norm_dynamic_quant",
+      "configuration": "fuse_norm_quant=True and pass_config.fuse_norm_quant=True already enabled",
+      "evidence": "vllm_ascend/compilation/graph_fusion_pass_manager.py:52-57; norm_quant_fusion_pass.py:279-319,322-379,477-507",
+      "status": "Shape-eligible on paper, but separate kernels prove the existing pattern did not cover this Qwen3.5 execution. Exact FX pattern-miss cause is unconfirmed without a compiler graph dump."
+    },
+    "swiglu_dynamic_quant": {
+      "decode_swiglu_ms": 17.127455,
+      "decode_dynamic_quant_17408_ms": 8.170488,
+      "combined_decode_ms": 25.297943,
+      "exact_shapes": "[8/1,34816] BF16 SwiGlu -> [8/1,17408] BF16, then INT8 output and FLOAT per-token scale",
+      "configuration": "pass_config.fuse_act_quant=True already enabled",
+      "evidence": "vllm_compilation/passes/fusion/act_quant_fusion.py:31-45 supports static FP8 and CUDA block/NVFP4 paths, not this dense dynamic-INT8 pattern; Ascend SwiGlu-quant integrations found are MoE/grouped paths",
+      "status": "No existing dense W8A8 fusion knob was found. A candidate needs a new integrated operator path and exact parity validation."
+    },
+    "add_rms_norm_shape_groups": [
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"3462,5120;3462,5120;5120;\"",
+        "input_dtypes": "DT_BF16;DT_BF16;DT_BF16;DT_UNDEFINED",
+        "output_shapes": "\"3462,5120;3462,1;3462,5120\"",
+        "output_dtypes": "DT_BF16;FLOAT;DT_BF16",
+        "count": 128,
+        "total_ms": 15.987331
+      },
+      {
+        "op_state": "static",
+        "input_shapes": "\"8,5120;8,5120;5120;\"",
+        "input_dtypes": "DT_BF16;DT_BF16;DT_BF16;DT_UNDEFINED",
+        "output_shapes": "\"8,5120;8,1;8,5120\"",
+        "output_dtypes": "DT_BF16;FLOAT;DT_BF16",
+        "count": 2944,
+        "total_ms": 10.442655
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"509,5120;509,5120;5120;\"",
+        "input_dtypes": "DT_BF16;DT_BF16;DT_BF16;DT_UNDEFINED",
+        "output_shapes": "\"509,5120;509,1;509,5120\"",
+        "output_dtypes": "DT_BF16;FLOAT;DT_BF16",
+        "count": 128,
+        "total_ms": 3.516299
+      },
+      {
+        "op_state": "static",
+        "input_shapes": "\"1,5120;1,5120;5120;\"",
+        "input_dtypes": "DT_BF16;DT_BF16;DT_BF16;DT_UNDEFINED",
+        "output_shapes": "\"1,5120;1,1;1,5120\"",
+        "output_dtypes": "DT_BF16;FLOAT;DT_BF16",
+        "count": 128,
+        "total_ms": 0.324654
+      }
+    ],
+    "dynamic_quant_shape_groups": [
+      {
+        "op_state": "static",
+        "input_shapes": "\"8,5120\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"8,5120;8\"",
+        "output_dtypes": "INT8;FLOAT",
+        "count": 2944,
+        "total_ms": 11.237023
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"3462,17408\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"3462,17408;3462\"",
+        "output_dtypes": "INT8;FLOAT",
+        "count": 64,
+        "total_ms": 10.522004
+      },
+      {
+        "op_state": "static",
+        "input_shapes": "\"8,17408\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"8,17408;8\"",
+        "output_dtypes": "INT8;FLOAT",
+        "count": 1472,
+        "total_ms": 7.910553
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"3462,5120\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"3462,5120;3462\"",
+        "output_dtypes": "INT8;FLOAT",
+        "count": 128,
+        "total_ms": 7.098238
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"509,5120\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"509,5120;509\"",
+        "output_dtypes": "INT8;FLOAT",
+        "count": 128,
+        "total_ms": 2.969837
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"509,17408\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"509,17408;509\"",
+        "output_dtypes": "INT8;FLOAT",
+        "count": 64,
+        "total_ms": 2.068988
+      },
+      {
+        "op_state": "static",
+        "input_shapes": "\"8,6144\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"8,6144;8\"",
+        "output_dtypes": "INT8;FLOAT",
+        "count": 368,
+        "total_ms": 1.770329
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"3462,6144\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"3462,6144;3462\"",
+        "output_dtypes": "INT8;FLOAT",
+        "count": 16,
+        "total_ms": 1.077575
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"509,6144\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"509,6144;509\"",
+        "output_dtypes": "INT8;FLOAT",
+        "count": 16,
+        "total_ms": 0.40917
+      },
+      {
+        "op_state": "static",
+        "input_shapes": "\"1,5120\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"1,5120;1\"",
+        "output_dtypes": "INT8;FLOAT",
+        "count": 128,
+        "total_ms": 0.324393
+      },
+      {
+        "op_state": "static",
+        "input_shapes": "\"1,17408\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"1,17408;1\"",
+        "output_dtypes": "INT8;FLOAT",
+        "count": 64,
+        "total_ms": 0.259935
+      },
+      {
+        "op_state": "static",
+        "input_shapes": "\"1,6144\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"1,6144;1\"",
+        "output_dtypes": "INT8;FLOAT",
+        "count": 16,
+        "total_ms": 0.04198
+      }
+    ],
+    "swiglu_shape_groups": [
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"3462,34816\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"3462,17408\"",
+        "output_dtypes": "DT_BF16",
+        "count": 64,
+        "total_ms": 19.80611
+      },
+      {
+        "op_state": "static",
+        "input_shapes": "\"8,34816\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"8,17408\"",
+        "output_dtypes": "DT_BF16",
+        "count": 1472,
+        "total_ms": 16.867019
+      },
+      {
+        "op_state": "dynamic",
+        "input_shapes": "\"509,34816\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"509,17408\"",
+        "output_dtypes": "DT_BF16",
+        "count": 64,
+        "total_ms": 2.499009
+      },
+      {
+        "op_state": "static",
+        "input_shapes": "\"1,34816\"",
+        "input_dtypes": "DT_BF16",
+        "output_shapes": "\"1,17408\"",
+        "output_dtypes": "DT_BF16",
+        "count": 64,
+        "total_ms": 0.260436
+      }
+    ]
+  },
+  "selected_host_api": {
+    "Transpose_Tiling": {
+      "level": "acl",
+      "count": 2496,
+      "host_time_ms": 4.95885
+    },
+    "aclmdlRIExecuteAsync": {
+      "level": "acl",
+      "count": 24,
+      "host_time_ms": 0.32993
+    },
+    "aclnnAddRmsNormBias": {
+      "level": "acl",
+      "count": 256,
+      "host_time_ms": 10.49593
+    },
+    "aclnnAddRmsNormBiasGetWorkspaceSize": {
+      "level": "acl",
+      "count": 256,
+      "host_time_ms": 1.86807
+    },
+    "aclnnDynamicQuantV2": {
+      "level": "acl",
+      "count": 416,
+      "host_time_ms": 9.30377
+    },
+    "aclnnMatmul": {
+      "level": "acl",
+      "count": 218,
+      "host_time_ms": 3.13872
+    },
+    "aclnnQuantMatmulWeightNz": {
+      "level": "acl",
+      "count": 416,
+      "host_time_ms": 6.93447
+    },
+    "aclnnSwiGlu": {
+      "level": "acl",
+      "count": 128,
+      "host_time_ms": 2.58572
+    },
+    "aclnnSwiGluGetWorkspaceSize": {
+      "level": "acl",
+      "count": 128,
+      "host_time_ms": 0.7014
+    }
+  },
+  "shortlist": [
+    {
+      "rank": 1,
+      "candidate": "Make the existing AddRmsNormDynamicQuant compiler fusion cover Qwen3.5 dense W8A8 decode",
+      "upper_bound_decode_device_ms": 22.328725,
+      "why": "Native op and enabled pass exist; preserves the intended W8A8 arithmetic path subject to bit-exact validation",
+      "blocker": "Need FX match diagnosis and parity; not a configuration-only rollout"
+    },
+    {
+      "rank": 2,
+      "candidate": "Dense SwiGlu + dynamic INT8 quantization integration",
+      "upper_bound_decode_device_ms": 25.297943,
+      "why": "Larger combined decode device-time ceiling",
+      "blocker": "No current dense W8A8 fused path found; implementation and numeric parity work required"
+    },
+    {
+      "rank": 3,
+      "candidate": "Prefill GDN layout-interface cleanup",
+      "upper_bound_prefill_device_ms": 42.05594,
+      "why": "Remaining transposes cluster around chunk_gated_delta_rule and state layout conversion",
+      "blocker": "No decode benefit and kernel interface changes require prefill parity"
+    }
+  ],
+  "prototype_decision": {
+    "prototype": false,
+    "reason": "No single configuration-only, clearly lossless, high-ROI candidate emerged. Existing knobs are already on; FLOAT-module requantization is not lossless; remaining transposes are dynamic prefill work."
+  }
+}

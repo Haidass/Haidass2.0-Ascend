@@ -1,0 +1,270 @@
+{
+  "wave": "4A",
+  "model": "Qwen3.8-27B-w8a8",
+  "physical_die": 0,
+  "device_mapping": [
+    "/dev/davinci0"
+  ],
+  "warm_seconds_per_config": 120,
+  "pipeline_warmup_seconds_per_config": 60,
+  "configs": [
+    {
+      "config": "A",
+      "model": "Qwen3.8-27B-w8a8",
+      "offered_request_concurrency": {
+        "threads": 3,
+        "cap": 30,
+        "initial_seconds": 0,
+        "initial": 90,
+        "steady": 90,
+        "temporary_factory6_copy": true
+      },
+      "isolated_sqlite": "/tmp/p4a_canary_A_v2rCLz/data/synth_zh_v6/dialogues.sqlite",
+      "isolated_sqlite_rows": 47,
+      "window_start": 1797732110.3644016,
+      "window_end": 1797732230.3644016,
+      "window_seconds": 120.0,
+      "teacher_batches": 15,
+      "factory_records": 15,
+      "requests": 450,
+      "output_tokens": 15428,
+      "wall_output_tokens_per_s": 128.56666666666666,
+      "batch_tokens_per_service_s": 40.864375330839174,
+      "accepted_dialogues": 25,
+      "accepted_dialogues_per_min": 12.5,
+      "outputs": 450,
+      "valid_turn_rate": 0.92,
+      "accepted_dialogue_yield_per_output": 0.05555555555555555,
+      "discarded_dialogues": 6,
+      "rejected_turns": 36,
+      "rejection_counts": {
+        "language": 3,
+        "length": 1,
+        "loop": 1,
+        "self_echo": 9,
+        "sensitive": 3,
+        "style": 7,
+        "topic_drift": 7,
+        "unsafe_garble": 1,
+        "user_echo": 4
+      },
+      "server": {
+        "graph_capture_completed": true,
+        "graph_fallback_markers": [],
+        "oom_markers": [],
+        "overlay_loaded": false,
+        "weight_cache_active": false,
+        "prepare_active": false,
+        "prepare_capture_active": false
+      },
+      "pass": true,
+      "settings": {
+        "use_gdn_opt": false,
+        "gdn_features": [],
+        "max_num_seqs": 96,
+        "max_num_batched_tokens": 4096,
+        "gpu_memory_utilization": 0.82,
+        "capture_sizes": "1,2,4,8,16,32,64,96",
+        "warm_seconds": 120,
+        "pipeline_warmup_seconds": 60,
+        "steady_state_window_seconds": 120
+      },
+      "acceptance_pct": 92.0,
+      "accepted_dialogue_yield_pct": 5.555555555555555,
+      "hbm": {
+        "physical_die": 0,
+        "sample_count": 102,
+        "peak_usage_pct": 85,
+        "peak_used_mb_estimate": 55705.6,
+        "peak_used_gib_estimate": 54.4,
+        "peak_aicore_pct": 100,
+        "window": "server startup, graph capture, pipeline warmup, and steady-state workload"
+      },
+      "aclgraph_cache_markers": {
+        "graph_capture_completed": true,
+        "graph_fallback_markers": [],
+        "oom_markers": [],
+        "overlay_loaded": false,
+        "weight_cache_active": false,
+        "prepare_active": false,
+        "prepare_capture_active": false
+      }
+    },
+    {
+      "config": "B",
+      "model": "Qwen3.8-27B-w8a8",
+      "offered_request_concurrency": {
+        "threads": 3,
+        "cap": 30,
+        "initial_seconds": 0,
+        "initial": 90,
+        "steady": 90,
+        "temporary_factory6_copy": true
+      },
+      "isolated_sqlite": "/tmp/p4a_canary_B_A2XErq/data/synth_zh_v6/dialogues.sqlite",
+      "isolated_sqlite_rows": 61,
+      "window_start": 1797732489.8062284,
+      "window_end": 1797732609.8062284,
+      "window_seconds": 120.0,
+      "teacher_batches": 17,
+      "factory_records": 17,
+      "requests": 510,
+      "output_tokens": 17290,
+      "wall_output_tokens_per_s": 144.08333333333334,
+      "batch_tokens_per_service_s": 45.16515806249942,
+      "accepted_dialogues": 55,
+      "accepted_dialogues_per_min": 27.5,
+      "outputs": 510,
+      "valid_turn_rate": 0.9313725490196079,
+      "accepted_dialogue_yield_per_output": 0.10784313725490197,
+      "discarded_dialogues": 4,
+      "rejected_turns": 35,
+      "rejection_counts": {
+        "card_format": 6,
+        "language": 3,
+        "length": 1,
+        "self_echo": 2,
+        "sensitive": 3,
+        "style": 3,
+        "topic_drift": 5,
+        "unsafe_garble": 1,
+        "user_echo": 11
+      },
+      "server": {
+        "graph_capture_completed": true,
+        "graph_fallback_markers": [],
+        "oom_markers": [],
+        "overlay_loaded": true,
+        "weight_cache_active": true,
+        "prepare_active": true,
+        "prepare_capture_active": true
+      },
+      "pass": true,
+      "settings": {
+        "use_gdn_opt": true,
+        "gdn_features": [
+          "gdn_decode_prepare",
+          "gdn_weight_cache"
+        ],
+        "max_num_seqs": 96,
+        "max_num_batched_tokens": 4096,
+        "gpu_memory_utilization": 0.82,
+        "capture_sizes": "1,2,4,8,16,32,64,96",
+        "warm_seconds": 120,
+        "pipeline_warmup_seconds": 60,
+        "steady_state_window_seconds": 120
+      },
+      "acceptance_pct": 93.13725490196079,
+      "accepted_dialogue_yield_pct": 10.784313725490197,
+      "hbm": {
+        "physical_die": 0,
+        "sample_count": 100,
+        "peak_usage_pct": 85,
+        "peak_used_mb_estimate": 55705.6,
+        "peak_used_gib_estimate": 54.4,
+        "peak_aicore_pct": 100,
+        "window": "server startup, graph capture, pipeline warmup, and steady-state workload"
+      },
+      "aclgraph_cache_markers": {
+        "graph_capture_completed": true,
+        "graph_fallback_markers": [],
+        "oom_markers": [],
+        "overlay_loaded": true,
+        "weight_cache_active": true,
+        "prepare_active": true,
+        "prepare_capture_active": true
+      },
+      "delta_vs_a_pct": 12.068965517241391,
+      "meets_plus_17_17_pct": false
+    },
+    {
+      "config": "C",
+      "model": "Qwen3.8-27B-w8a8",
+      "offered_request_concurrency": {
+        "threads": 5,
+        "cap": 30,
+        "initial_seconds": 0,
+        "initial": 150,
+        "steady": 150,
+        "temporary_factory6_copy": true
+      },
+      "isolated_sqlite": "/tmp/p4a_canary_C_ej2hWA/data/synth_zh_v6/dialogues.sqlite",
+      "isolated_sqlite_rows": 0,
+      "window_start": 1797732876.4066093,
+      "window_end": 1797732996.4066093,
+      "window_seconds": 120.0,
+      "teacher_batches": 13,
+      "factory_records": 13,
+      "requests": 390,
+      "output_tokens": 13410,
+      "wall_output_tokens_per_s": 111.75,
+      "batch_tokens_per_service_s": 30.51857709706433,
+      "accepted_dialogues": 0,
+      "accepted_dialogues_per_min": 0.0,
+      "outputs": 390,
+      "valid_turn_rate": 0.9307692307692308,
+      "accepted_dialogue_yield_per_output": 0.0,
+      "discarded_dialogues": 2,
+      "rejected_turns": 27,
+      "rejection_counts": {
+        "formula_open": 1,
+        "language": 5,
+        "non_eos": 1,
+        "self_echo": 2,
+        "style": 4,
+        "topic_drift": 7,
+        "unsafe_garble": 1,
+        "user_echo": 6
+      },
+      "server": {
+        "graph_capture_completed": true,
+        "graph_fallback_markers": [],
+        "oom_markers": [],
+        "overlay_loaded": true,
+        "weight_cache_active": true,
+        "prepare_active": true,
+        "prepare_capture_active": true
+      },
+      "pass": true,
+      "settings": {
+        "use_gdn_opt": true,
+        "gdn_features": [
+          "gdn_decode_prepare",
+          "gdn_weight_cache"
+        ],
+        "max_num_seqs": 160,
+        "max_num_batched_tokens": 8192,
+        "gpu_memory_utilization": 0.9,
+        "capture_sizes": "1,2,4,8,16,32,64,96,128,160",
+        "warm_seconds": 120,
+        "pipeline_warmup_seconds": 60,
+        "steady_state_window_seconds": 120
+      },
+      "acceptance_pct": 93.07692307692308,
+      "accepted_dialogue_yield_pct": 0.0,
+      "hbm": {
+        "physical_die": 0,
+        "sample_count": 101,
+        "peak_usage_pct": 93,
+        "peak_used_mb_estimate": 60948.5,
+        "peak_used_gib_estimate": 59.52001953125,
+        "peak_aicore_pct": 100,
+        "window": "server startup, graph capture, pipeline warmup, and steady-state workload"
+      },
+      "aclgraph_cache_markers": {
+        "graph_capture_completed": true,
+        "graph_fallback_markers": [],
+        "oom_markers": [],
+        "overlay_loaded": true,
+        "weight_cache_active": true,
+        "prepare_active": true,
+        "prepare_capture_active": true
+      },
+      "delta_vs_a_pct": -13.080114078299198,
+      "meets_plus_17_17_pct": false
+    }
+  ],
+  "all_canary_checks_pass": true,
+  "elapsed_before_restoration_seconds": 1169.409378528595,
+  "run_root": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase4/wave4a_runs/run_20261220_095709_3188183"
+}

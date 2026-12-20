@@ -1,0 +1,174 @@
+{
+  "npu_executed": false,
+  "device": "CPU",
+  "contract": {
+    "input": "[B,34816] BF16; gate=x[:,:17408], up=x[:,17408:]",
+    "output": "y=[B,17408] INT8, scale=[B] FP32",
+    "scale": "absmax/127, or 1 when absmax is zero",
+    "rounding": "round-to-nearest-even, clamped to [-127,127]",
+    "max_batch": 4096
+  },
+  "cases": [
+    {
+      "batch": 1,
+      "input_width": 256,
+      "mode": "bf16",
+      "int8_exact": true,
+      "int8_mismatch_count": 0,
+      "fp32_scale_max_abs_diff": 0.0,
+      "fp32_scale_bitwise_exact": true,
+      "dequantized_max_abs_diff": 0.0,
+      "passed": true
+    },
+    {
+      "batch": 1,
+      "input_width": 256,
+      "mode": "fp32",
+      "int8_exact": true,
+      "int8_mismatch_count": 0,
+      "fp32_scale_max_abs_diff": 0.0,
+      "fp32_scale_bitwise_exact": true,
+      "dequantized_max_abs_diff": 0.0,
+      "passed": true
+    },
+    {
+      "batch": 2,
+      "input_width": 256,
+      "mode": "bf16",
+      "int8_exact": true,
+      "int8_mismatch_count": 0,
+      "fp32_scale_max_abs_diff": 0.0,
+      "fp32_scale_bitwise_exact": true,
+      "dequantized_max_abs_diff": 0.0,
+      "passed": true
+    },
+    {
+      "batch": 2,
+      "input_width": 256,
+      "mode": "fp32",
+      "int8_exact": true,
+      "int8_mismatch_count": 0,
+      "fp32_scale_max_abs_diff": 0.0,
+      "fp32_scale_bitwise_exact": true,
+      "dequantized_max_abs_diff": 0.0,
+      "passed": true
+    },
+    {
+      "batch": 7,
+      "input_width": 256,
+      "mode": "bf16",
+      "int8_exact": true,
+      "int8_mismatch_count": 0,
+      "fp32_scale_max_abs_diff": 0.0,
+      "fp32_scale_bitwise_exact": true,
+      "dequantized_max_abs_diff": 0.0,
+      "passed": true
+    },
+    {
+      "batch": 7,
+      "input_width": 256,
+      "mode": "fp32",
+      "int8_exact": true,
+      "int8_mismatch_count": 0,
+      "fp32_scale_max_abs_diff": 0.0,
+      "fp32_scale_bitwise_exact": true,
+      "dequantized_max_abs_diff": 0.0,
+      "passed": true
+    },
+    {
+      "batch": 48,
+      "input_width": 256,
+      "mode": "bf16",
+      "int8_exact": true,
+      "int8_mismatch_count": 0,
+      "fp32_scale_max_abs_diff": 0.0,
+      "fp32_scale_bitwise_exact": true,
+      "dequantized_max_abs_diff": 0.0,
+      "passed": true
+    },
+    {
+      "batch": 48,
+      "input_width": 256,
+      "mode": "fp32",
+      "int8_exact": true,
+      "int8_mismatch_count": 0,
+      "fp32_scale_max_abs_diff": 0.0,
+      "fp32_scale_bitwise_exact": true,
+      "dequantized_max_abs_diff": 0.0,
+      "passed": true
+    },
+    {
+      "batch": 96,
+      "input_width": 256,
+      "mode": "bf16",
+      "int8_exact": true,
+      "int8_mismatch_count": 0,
+      "fp32_scale_max_abs_diff": 0.0,
+      "fp32_scale_bitwise_exact": true,
+      "dequantized_max_abs_diff": 0.0,
+      "passed": true
+    },
+    {
+      "batch": 96,
+      "input_width": 256,
+      "mode": "fp32",
+      "int8_exact": true,
+      "int8_mismatch_count": 0,
+      "fp32_scale_max_abs_diff": 0.0,
+      "fp32_scale_bitwise_exact": true,
+      "dequantized_max_abs_diff": 0.0,
+      "passed": true
+    },
+    {
+      "batch": 4096,
+      "input_width": 256,
+      "mode": "bf16",
+      "int8_exact": true,
+      "int8_mismatch_count": 0,
+      "fp32_scale_max_abs_diff": 0.0,
+      "fp32_scale_bitwise_exact": true,
+      "dequantized_max_abs_diff": 0.0,
+      "passed": true
+    },
+    {
+      "batch": 4096,
+      "input_width": 256,
+      "mode": "fp32",
+      "int8_exact": true,
+      "int8_mismatch_count": 0,
+      "fp32_scale_max_abs_diff": 0.0,
+      "fp32_scale_bitwise_exact": true,
+      "dequantized_max_abs_diff": 0.0,
+      "passed": true
+    },
+    {
+      "batch": 1,
+      "input_width": 34816,
+      "mode": "bf16",
+      "int8_exact": true,
+      "int8_mismatch_count": 0,
+      "fp32_scale_max_abs_diff": 0.0,
+      "fp32_scale_bitwise_exact": true,
+      "dequantized_max_abs_diff": 0.0,
+      "passed": true
+    },
+    {
+      "batch": 1,
+      "input_width": 34816,
+      "mode": "fp32",
+      "int8_exact": true,
+      "int8_mismatch_count": 0,
+      "fp32_scale_max_abs_diff": 0.0,
+      "fp32_scale_bitwise_exact": true,
+      "dequantized_max_abs_diff": 0.0,
+      "passed": true
+    }
+  ],
+  "acceptance_failures": [],
+  "passed": true,
+  "timing": {
+    "iterations": 100,
+    "warmup": 20,
+    "repeats": 5
+  }
+}

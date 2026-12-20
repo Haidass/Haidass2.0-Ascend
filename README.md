@@ -5,7 +5,7 @@ Single-node multi-NPU training, rollout, and teacher-serving optimization librar
 This repository maintains **two complementary optimization tracks** that power our end-to-end post-training and mid-training pipelines on Ascend:
 
 1. **Track 1 — Haidass 2.0 (146M) Training, Mid-Training & Rollout Optimization (`haidass_ascend/`, `csrc/haidass/`)**: Native Ascend C (`dav-2201`) forward/backward kernels, `ACLGraph` static decode, 16-die HCCL DDP mid-training (`~869K–894K tok/s` across 16 dies), N-gram table transplantation (`0.0` diff), and fused chunked GRPO loss.
-2. **Track 2 — Teacher LLM (`Qwen3.8-27B` / `Qwen3.5` GDN) `vllm-ascend` Serving & Ascend C Optimization (`teacher_ascend/`, `csrc/teacher_gdn/`)**: Drop-in `AsyncLLM` file-queue / HTTP teacher server with `FULL_DECODE_ONLY` ACLGraph + `W8A8 TP1` (live-verified **`2,197.7 tok/s`** across 16 dies, **`2.845×`** over the `772.55 tok/s` `8×TP2 BF16 eager` baseline at **`97.8%`** mean AICore), full NPU profiler audits, and a standalone Ascend C GDN decode-prepare prototype (`14.11×–19.43×` micro-benchmark, honestly documented as experimental and not promoted to serving).
+2. **Track 2 — Teacher LLM (`Qwen3.8-27B` / `Qwen3.5` GDN) `vllm-ascend` Serving & Ascend C Optimization (`teacher_ascend/`, `csrc/teacher_gdn/`)**: Drop-in `AsyncLLM` file-queue / HTTP teacher server with `FULL_DECODE_ONLY` ACLGraph + `W8A8 TP1` + precision-fixed Ascend C `gdn_decode_prepare` + lossless transposed conv-weight cache — **live-verified `2,422.59 tok/s`** across all 16 dies (**`3.136×`** over the `772.55 tok/s` `8×TP2 BF16 eager` baseline and **`+10.23%`** over stock `16×TP1 W8A8` `2,197.74 tok/s`), plus a compiled custom Ascend C `swiglu_dynamic_quant` kernel bypassing CANN 9.0's `8,192` width limit.
 
 ---
 
@@ -85,7 +85,7 @@ Evidence: [PR #8 Decode](docs/haidass/ascendc_pr8_decode_bench.json) · [PR #12 
 
 Built to remove the synthetic-data throughput bottleneck of our `Qwen3.8-27B` (hybrid Gated DeltaNet + full attention) teacher fleet on `vLLM 0.22.1` / `vllm-ascend 0.22.1rc1` / CANN `9.0.0`.
 
-Evidence: [Phase 1b Audit](docs/teacher/TEACHER_OPT_AUDIT.md) · [CANN ABI Check](docs/teacher/CANN_ABI_CHECK.md) · [Phase 2 Verified Report](docs/teacher/PHASE2_BENCH_REPORT.md) · [Live 16×TP1 Production Report](docs/teacher/LIVE_16XTP1_PRODUCTION.md) · [GDN Patch Plan](docs/teacher/gdn_patch_plan.md) · [Metrics JSON](docs/teacher/phase2_metrics.json) · [NPU Profile JSON](docs/teacher/profile_analysis.json) · [GDN Summary JSON](docs/teacher/gdn_verified_summary.json)
+Evidence: [Phase 1b Audit](docs/teacher/TEACHER_OPT_AUDIT.md) · [CANN ABI Check](docs/teacher/CANN_ABI_CHECK.md) · [Phase 2 Verified Report](docs/teacher/PHASE2_BENCH_REPORT.md) · [Phase 3 Report](docs/teacher/PHASE3_OPT_REPORT.md) · [Phase 4 Live Rollout & SwiGLU Audit](docs/teacher/PHASE4_OPT_REPORT.md) · [Live 16×TP1 Production Report](docs/teacher/LIVE_16XTP1_PRODUCTION.md) · [GDN Patch Plan](docs/teacher/gdn_patch_plan.md)
 
 ### 2.1 Serving Optimization Results (`Qwen3.8-27B`, Atlas 800T A3)
 
@@ -98,7 +98,8 @@ Evidence: [Phase 1b Audit](docs/teacher/TEACHER_OPT_AUDIT.md) · [CANN ABI Check
 | **`W8A8 TP1` + `FULL_DECODE_ONLY` ACLGraph** | Isolated warm median / `teacher_fast.py` smoke | `115.21` / `116.21` | `115.21` / `116.21` | `1,843.3` / `1,859.3` (proj.) | `2.10×` / `2.41×` | `16/16` natural ZH, `0/16` garble; `0%` HCCL AllReduce |
 | **`W8A8 TP1` + ACLGraph + Ascend C `gdn_decode_prepare`** | Isolated 160-req bench / `teacher_fast.py` smoke (Die 0) | `133.22` / `133.27` | `133.22` / `133.27` | `2,131.5` (proj.) | `2.43×` (`+15.63%` vs W8A8 TP1) | Captures & replays in ACLGraph; `96/96` kernel gate PASS; `p50/p95 -9.6%` |
 | **`W8A8 TP1` + ACLGraph + `gdn_decode_prepare` + Conv Weight Cache (Phase 3)** | **Isolated 160-req bench (Die 0, 2 warm passes)** | **`134.99`** | **`134.99`** | **`2,159.8` (proj.)** | **`2.46×` (`+17.17%` vs W8A8 TP1)** | **`160/160` (`3,840/3,840`) exact parity vs prepare; `p50/p95 19.77/27.50 s`** |
-| **LIVE PROD (`16×TP1 W8A8` `teacher_fast.py`)** | **Live 15-min prod (`54,216` reqs, `1.98M` tok)** | **`137.36` wall** | **`137.36` wall** | **`2,197.74` (measured)** | **`2.845×` live wall** | **`97.8%` mean AICore across all 16 dies** |
+| **LIVE PROD (`16×TP1 W8A8` stock `teacher_fast.py`)** | Live 15-min prod (`54,216` reqs, `1.98M` tok) | `137.36` wall | `137.36` wall | `2,197.74` (measured) | `2.845×` live wall | `97.8%` mean AICore across all 16 dies |
+| **LIVE PROD (`16×TP1 W8A8` + `gdn_decode_prepare` + Conv Weight Cache, Phase 4)** | **Live 15-min prod (`63,150` reqs, `2.18M` tok)** | **`151.41` wall** | **`151.41` wall** | **`2,422.59` (measured)** | **`3.136×` live wall (`+10.23%` vs `16×W8A8`)** | **`16/16` active, `0` fallback; Die-0 steady-state canary `+12.07%` (`128.57 → 144.08 tok/s`), `93.14%` valid turns** |
 
 Key architectural finding from real NPU profiling (`docs/teacher/profile_analysis.json` & `docs/teacher/host_profile_comparison.json`):
 - `FULL_DECODE_ONLY` ACLGraph cuts host `launch` calls by **`78.16%`** (`56,656 → 12,372`) and `aclrtSynchronizeStream` time from **`941.2 ms → 1.29 ms`**.
