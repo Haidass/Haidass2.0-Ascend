@@ -1,0 +1,92 @@
+{
+  "phase": 6,
+  "audit_date": "2026-12-20",
+  "host": "a3-server-00",
+  "scope": "CPU-only container inspection; no NPU devices mapped or used",
+  "image": {
+    "reference": "5540ea7bdcc4",
+    "id": "sha256:5540ea7bdcc4e62e294aab9e21672b930584b2a9e8fca63914603b456612cc9d",
+    "inspection_entrypoint": "bash",
+    "devices": []
+  },
+  "model": {
+    "path": "/home/models/Qwen3.8-27B-w8a8",
+    "model_type": "qwen3_5",
+    "architecture": "Qwen3_5ForConditionalGeneration",
+    "text_model_type": "qwen3_5_text",
+    "num_hidden_layers": 64,
+    "mtp_num_hidden_layers": 1,
+    "mtp_use_dedicated_embeddings": false,
+    "mtp_weight_index_entries": 29,
+    "mtp_w8a8_dynamic_entries": 21,
+    "mtp_float_entries": 8,
+    "weight_note": "The 29 mtp.* index entries comprise 21 W8A8_DYNAMIC weight/scale/offset entries and 8 FLOAT norm/fc entries."
+  },
+  "speculative_config": {
+    "canonical": {
+      "method": "mtp",
+      "num_speculative_tokens": "k; benchmark values 1, 2, and 3"
+    },
+    "accepted_model_specific_alias": "qwen3_5_mtp",
+    "alias_behavior": "SpeculativeConfig normalizes qwen3_5_mtp to mtp with a deprecation warning.",
+    "draft_model": "Automatically uses the target checkpoint when method=mtp and model is omitted.",
+    "draft_architecture_after_override": "Qwen3_5MTP",
+    "draft_model_type_after_override": "qwen3_5_mtp",
+    "draft_quantization": "Inherits target quantization=ascend.",
+    "k_gt_1_behavior": "Reuses the single trained MTP layer for later draft steps; supported for k=2 and k=3, with a warning that acceptance may decrease.",
+    "mamba_cache_mode": "align",
+    "mamba_cache_mode_required": true,
+    "mamba_cache_mode_all_supported": false,
+    "enable_prefix_caching": true,
+    "enable_prefix_caching_false_required": false,
+    "prefix_caching_note": "Qwen3_5MTP rejects mamba_cache_mode=all and explicitly requests align. The align implementation accounts for speculative blocks with prefix caching enabled; the benchmark preserves the no-MTP baseline setting."
+  },
+  "aclgraph": {
+    "mode": "FULL_DECODE_ONLY",
+    "target_query_tokens_per_sequence": "1 + k",
+    "capture_sizes_rule": "For baseline sizes B=[1,2,4,8,16,32,64,96], use sorted unique [(k+1)*b for b in B]. This covers target verification through 96*(k+1) tokens and aligns every size to the uniform speculative decode query length.",
+    "max_capture_tokens": {
+      "k0": 96,
+      "k1": 192,
+      "k2": 288,
+      "k3": 384
+    }
+  },
+  "gdn_optimization_audit": {
+    "overlay": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/overlays/gdn_weight_cache/gdn.py",
+    "overlay_sha256": "a1fdb17e97679646b984865ec78b9d5f40b1bdeed622d7871333a0da2f8e3aa9",
+    "native_spec_path_present": true,
+    "spec_convolution_uses_num_accepted_tokens": true,
+    "spec_recurrent_kernel_uses_num_accepted_tokens": true,
+    "gdn_decode_prepare_safe_without_new_guard": true,
+    "new_single_token_guard_required": false,
+    "existing_guard": "fast_decode requires spec_sequence_masks is None, num_prefills == 0, and num_decodes > 0 (gdn.py:658-672). Target multi-token verification therefore takes the existing speculative path instead of gdn_decode_prepare.",
+    "gdn_weight_cache_remains_active": true,
+    "weight_cache_evidence": "_phase3_weight_cache is used by speculative convolution (gdn.py:463), non-spec decode (gdn.py:582), and non-PCP prefill (gdn.py:558).",
+    "expected_marker_change": "PHASE2_GDN_FUSED_ACTIVE/CAPTURE_ACTIVE need not occur during pure speculative verification; PHASE3_GDN_WEIGHT_CACHE_ACTIVE must still occur."
+  },
+  "source_evidence": [
+    {
+      "path": "/vllm-workspace/vllm-ascend/vllm_ascend/patch/worker/patch_qwen3_5.py",
+      "finding": "Patches Qwen3_5MultiTokenPredictor.forward for Ascend and applies the Ascend GDN/decoder implementations."
+    },
+    {
+      "path": "/vllm-workspace/vllm-ascend/vllm_ascend/patch/platform/patch_speculative_config.py",
+      "finding": "Maps qwen3_5 to qwen3_5_mtp and Qwen3_5MTP, and propagates mtp_num_hidden_layers to n_predict."
+    },
+    {
+      "path": "/vllm-workspace/vllm/vllm/model_executor/models/qwen3_5_mtp.py",
+      "finding": "Implements Qwen3_5MTP weight loading, reusable MTP layers, logits, and the mamba_cache_mode=align requirement."
+    },
+    {
+      "path": "/vllm-workspace/vllm/vllm/config/speculative.py",
+      "finding": "Canonicalizes model-specific MTP methods to mtp, inherits target model and quantization, and permits reuse of one MTP layer for k>1."
+    },
+    {
+      "path": "/vllm-workspace/vllm/vllm/v1/spec_decode/metrics.py",
+      "finding": "Logs mean acceptance length, accepted/drafted token counts, per-position rates, and average draft acceptance rate."
+    }
+  ],
+  "audit_result": "compatible_for_isolated_die0_validation",
+  "npu_validation_status": "pending"
+}

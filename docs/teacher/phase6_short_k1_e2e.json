@@ -1,0 +1,143 @@
+{
+  "wave": "6",
+  "arm": "short-k1",
+  "run": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase6/short-k1/run_20261220_210433",
+  "raw_result": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase6/short-k1/run_20261220_210433/model/opt_w8a8_tp1_n160/result.json",
+  "model": "/home/models/Qwen3.8-27B-w8a8",
+  "tensor_parallel_size": 1,
+  "use_gdn_opt": true,
+  "max_num_seqs": 96,
+  "gpu_memory_utilization": 0.82,
+  "language_model_only": true,
+  "mamba_cache_mode": "align",
+  "enable_prefix_caching": true,
+  "speculative_config": {
+    "method": "mtp",
+    "num_speculative_tokens": 1,
+    "target_model_config": "ModelConfig(model='/home/models/Qwen3.8-27B-w8a8', model_weights='', runner='auto', convert='auto', tokenizer='/home/models/Qwen3.8-27B-w8a8', tokenizer_mode='auto', trust_remote_code=False, dtype=torch.bfloat16, seed=6400, hf_config=Qwen3_5Config {\n  \"architectures\": [\n    \"Qwen3_5ForConditionalGeneration\"\n  ],\n  \"image_token_id\": 248056,\n  \"language_model_only\": false,\n  \"model_type\": \"qwen3_5\",\n  \"text_config\": {\n    \"attention_bias\": false,\n    \"attention_dropout\": 0.0,\n    \"attn_output_gate\": true,\n    \"bos_token_id\": 248044,\n    \"dtype\": \"bfloat16\",\n    \"eos_token_id\": 248044,\n    \"full_attention_interval\": 4,\n    \"head_dim\": 256,\n    \"hidden_act\": \"silu\",\n    \"hidden_size\": 5120,\n    \"initializer_range\": 0.02,\n    \"intermediate_size\": 17408,\n    \"layer_types\": [\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"linear_attention\",\n      \"full_attention\"\n    ],\n    \"linear_conv_kernel_dim\": 4,\n    \"linear_key_head_dim\": 128,\n    \"linear_num_key_heads\": 16,\n    \"linear_num_value_heads\": 48,\n    \"linear_value_head_dim\": 128,\n    \"mamba_ssm_dtype\": \"float32\",\n    \"max_position_embeddings\": 262144,\n    \"model_type\": \"qwen3_5_text\",\n    \"mtp_num_hidden_layers\": 1,\n    \"mtp_use_dedicated_embeddings\": false,\n    \"num_attention_heads\": 24,\n    \"num_hidden_layers\": 64,\n    \"num_key_value_heads\": 4,\n    \"output_gate_type\": \"swish\",\n    \"pad_token_id\": null,\n    \"partial_rotary_factor\": 0.25,\n    \"rms_norm_eps\": 1e-06,\n    \"rope_parameters\": {\n      \"mrope_interleaved\": true,\n      \"mrope_section\": [\n        11,\n        11,\n        10\n      ],\n      \"partial_rotary_factor\": 0.25,\n      \"rope_theta\": 10000000,\n      \"rope_type\": \"default\"\n    },\n    \"tie_word_embeddings\": false,\n    \"use_cache\": true,\n    \"vocab_size\": 248320\n  },\n  \"tie_word_embeddings\": false,\n  \"transformers_version\": \"5.5.4\",\n  \"video_token_id\": 248057,\n  \"vision_config\": {\n    \"deepstack_visual_indexes\": [],\n    \"depth\": 27,\n    \"hidden_act\": \"gelu_pytorch_tanh\",\n    \"hidden_size\": 1152,\n    \"in_channels\": 3,\n    \"initializer_range\": 0.02,\n    \"intermediate_size\": 4304,\n    \"model_type\": \"qwen3_5\",\n    \"num_heads\": 16,\n    \"num_position_embeddings\": 2304,\n    \"out_hidden_size\": 5120,\n    \"patch_size\": 16,\n    \"spatial_merge_size\": 2,\n    \"temporal_patch_size\": 2\n  },\n  \"vision_end_token_id\": 248054,\n  \"vision_start_token_id\": 248053\n}\n, hf_text_config=Qwen3_5TextConfig {\n  \"attention_bias\": false,\n  \"attention_dropout\": 0.0,\n  \"attn_output_gate\": true,\n  \"bos_token_id\": 248044,\n  \"dtype\": \"bfloat16\",\n  \"eos_token_id\": 248044,\n  \"full_attention_interval\": 4,\n  \"head_dim\": 256,\n  \"hidden_act\": \"silu\",\n  \"hidden_size\": 5120,\n  \"initializer_range\": 0.02,\n  \"intermediate_size\": 17408,\n  \"layer_types\": [\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"linear_attention\",\n    \"full_attention\"\n  ],\n  \"linear_conv_kernel_dim\": 4,\n  \"linear_key_head_dim\": 128,\n  \"linear_num_key_heads\": 16,\n  \"linear_num_value_heads\": 48,\n  \"linear_value_head_dim\": 128,\n  \"mamba_ssm_dtype\": \"float32\",\n  \"max_position_embeddings\": 262144,\n  \"model_type\": \"qwen3_5_text\",\n  \"mtp_num_hidden_layers\": 1,\n  \"mtp_use_dedicated_embeddings\": false,\n  \"num_attention_heads\": 24,\n  \"num_hidden_layers\": 64,\n  \"num_key_value_heads\": 4,\n  \"output_gate_type\": \"swish\",\n  \"pad_token_id\": null,\n  \"partial_rotary_factor\": 0.25,\n  \"rms_norm_eps\": 1e-06,\n  \"rope_parameters\": {\n    \"mrope_interleaved\": true,\n    \"mrope_section\": [\n      11,\n      11,\n      10\n    ],\n    \"partial_rotary_factor\": 0.25,\n    \"rope_theta\": 10000000,\n    \"rope_type\": \"default\"\n  },\n  \"tie_word_embeddings\": false,\n  \"transformers_version\": \"5.5.4\",\n  \"use_cache\": true,\n  \"vocab_size\": 248320\n}\n, hf_config_path=None, allowed_local_media_path='', allowed_media_domains=None, revision=None, code_revision=None, tokenizer_revision=None, max_model_len=4096, spec_target_max_model_len=None, quantization='ascend', quantization_config=None, allow_deprecated_quantization=False, enforce_eager=False, enable_return_routed_experts=False, max_logprobs=20, logprobs_mode='raw_logprobs', use_fp64_gumbel=False, disable_sliding_window=False, disable_cascade_attn=False, skip_tokenizer_init=False, enable_prompt_embeds=False, served_model_name='/home/models/Qwen3.8-27B-w8a8', config_format='auto', hf_token=None, hf_overrides={}, generation_config='auto', override_generation_config={}, enable_sleep_mode=False, enable_cumem_allocator=False, model_impl='auto', override_attention_dtype=None, logits_processors=None, io_processor_plugin=None, renderer_num_workers=1, pooler_config=None, multimodal_config=MultiModalConfig(language_model_only=True, limit_per_prompt={'image': ImageDummyOptions(count=0, width=None, height=None), 'video': VideoDummyOptions(count=0, num_frames=None, width=None, height=None)}, enable_mm_embeds=False, media_io_kwargs={}, mm_processor_kwargs=None, mm_processor_cache_gb=4.0, mm_processor_cache_type='lru', mm_shm_cache_max_object_size_mb=128, mm_encoder_only=False, mm_encoder_tp_mode='weights', mm_encoder_attn_backend=None, mm_encoder_attn_dtype=None, mm_encoder_fp8_scale_path=None, mm_encoder_fp8_scale_save_path=None, mm_encoder_fp8_scale_save_margin=1.5, interleave_mm_strings=False, skip_mm_profiling=False, video_pruning_rate=None, mm_tensor_ipc='direct_rpc'))",
+    "target_parallel_config": "ParallelConfig(pipeline_parallel_size=1, tensor_parallel_size=1, prefill_context_parallel_size=1, data_parallel_size=1, data_parallel_size_local=1, data_parallel_rank=0, data_parallel_rank_local=0, data_parallel_master_ip='127.0.0.1', data_parallel_rpc_port=29550, data_parallel_master_port=0, data_parallel_backend='mp', data_parallel_external_lb=False, data_parallel_hybrid_lb=False, is_moe_model=False, enable_expert_parallel=False, enable_ep_weight_filter=False, enable_eplb=False, eplb_config=EPLBConfig(window_size=1000, step_interval=3000, num_redundant_experts=0, log_balancedness=False, log_balancedness_interval=1, use_async=False, policy='default', communicator=None), expert_placement_strategy='linear', all2all_backend='flashinfer_all2allv', max_parallel_loading_workers=None, disable_custom_all_reduce=True, enable_elastic_ep=False, enable_dbo=False, ubatch_size=0, dbo_decode_token_threshold=32, dbo_prefill_token_threshold=512, disable_nccl_for_dp_synchronization=True, ray_workers_use_nsight=False, ray_runtime_env=None, placement_group=None, distributed_executor_backend='mp', worker_cls='vllm_ascend.worker.worker.NPUWorker', sd_worker_cls='auto', worker_extension_cls='', master_addr='127.0.0.1', master_port=29501, node_rank=0, nnodes=1, numa_bind=False, numa_bind_nodes=None, numa_bind_cpus=None, distributed_timeout_seconds=None, cpu_distributed_timeout_seconds=None, world_size=1, rank=0, _data_parallel_master_port_list=[], _coord_store_port=0, decode_context_parallel_size=1, dcp_kv_cache_interleave_size=1, dcp_comm_backend='ag_rs', cp_kv_cache_interleave_size=1, data_parallel_index=0, _api_process_count=1, _api_process_rank=0)"
+  },
+  "k": 1,
+  "max_tokens": 24,
+  "requests": 160,
+  "median_output_tok_s": 92.14725007306586,
+  "baseline_output_tok_s": 134.98811286572086,
+  "delta_output_tok_s": -42.840862792655,
+  "delta_vs_baseline_pct": -31.73676695167289,
+  "measured_runs": [
+    {
+      "run": 1,
+      "requests": 160,
+      "output_tokens": 3840,
+      "elapsed_s": 77.12548300111666,
+      "output_tok_s": 49.788991272111744,
+      "request_latency_p50_s": 61.256628421950154,
+      "request_latency_p95_s": 76.6107537601376,
+      "ttft_p50_s": 56.93106710910797,
+      "no_mtp_parity": {
+        "exact_records": 32,
+        "compared_records": 160,
+        "record_count_match": true,
+        "matching_token_positions": 1800,
+        "total_token_positions": 3840,
+        "token_agreement_pct": 46.875
+      }
+    },
+    {
+      "run": 2,
+      "requests": 160,
+      "output_tokens": 3840,
+      "elapsed_s": 28.549016558099538,
+      "output_tok_s": 134.50550887401997,
+      "request_latency_p50_s": 18.231950971414335,
+      "request_latency_p95_s": 28.182902152428866,
+      "ttft_p50_s": 16.17930519580841,
+      "no_mtp_parity": {
+        "exact_records": 23,
+        "compared_records": 160,
+        "record_count_match": true,
+        "matching_token_positions": 1624,
+        "total_token_positions": 3840,
+        "token_agreement_pct": 42.291666666666664
+      }
+    }
+  ],
+  "mutual_pass_determinism": {
+    "exact_records": 33,
+    "compared_records": 160,
+    "record_count_match": true,
+    "matching_token_positions": 1930,
+    "total_token_positions": 3840,
+    "token_agreement_pct": 50.260416666666664
+  },
+  "deterministic": false,
+  "acceptance": {
+    "per_run": {
+      "0": {
+        "accepted_tokens": 1,
+        "drafted_tokens": 1,
+        "intervals": 1,
+        "draft_acceptance_rate_pct": 100.0,
+        "mean_acceptance_length_from_totals": 2.0,
+        "mean_acceptance_length_interval_mean": 2.0,
+        "mean_acceptance_length_note": "Aggregate uses 1 + k * accepted/drafted; interval means are unweighted vLLM log values."
+      },
+      "1": {
+        "accepted_tokens": 1608,
+        "drafted_tokens": 2097,
+        "intervals": 6,
+        "draft_acceptance_rate_pct": 76.68097281831187,
+        "mean_acceptance_length_from_totals": 1.7668097281831188,
+        "mean_acceptance_length_interval_mean": 1.745,
+        "mean_acceptance_length_note": "Aggregate uses 1 + k * accepted/drafted; interval means are unweighted vLLM log values."
+      },
+      "2": {
+        "accepted_tokens": 987,
+        "drafted_tokens": 1269,
+        "intervals": 2,
+        "draft_acceptance_rate_pct": 77.77777777777777,
+        "mean_acceptance_length_from_totals": 1.7777777777777777,
+        "mean_acceptance_length_interval_mean": 1.78,
+        "mean_acceptance_length_note": "Aggregate uses 1 + k * accepted/drafted; interval means are unweighted vLLM log values."
+      }
+    },
+    "measured_accepted_tokens": 2595,
+    "measured_drafted_tokens": 3366,
+    "draft_acceptance_rate_pct": 77.09447415329768,
+    "mean_acceptance_length": 1.7709447415329769,
+    "log_intervals": 8,
+    "warmup_included_in_aggregate": false
+  },
+  "capture": {
+    "requested_mode": "FULL_DECODE_ONLY",
+    "requested_capture_sizes": [
+      2,
+      8,
+      32,
+      64,
+      128,
+      192
+    ],
+    "aclgraph_capture_finished": true,
+    "aclgraph_replayed": true,
+    "graph_fallback_markers": [],
+    "zero_graph_fallback": true,
+    "gdn_weight_cache_active": true,
+    "gdn_prepare_active": false,
+    "gdn_prepare_capture": false,
+    "spec_decoding_metrics_seen": true
+  },
+  "hbm": {
+    "sample_count": 0,
+    "peak_hbm_gib": null,
+    "peak_hbm_pct": null,
+    "hbm_capacity_gib": null,
+    "peak_aicore_pct": 0,
+    "samples": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase6/short-k1/run_20261220_210433/hbm.log"
+  },
+  "chinese_quality_16": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase6/short-k1/run_20261220_210433/chinese_quality_16.json",
+  "quality_zero_garbling_count": 16,
+  "quality_automatic_pass_count": 16,
+  "log": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase6/short-k1/run_20261220_210433/model.log",
+  "passed": false
+}

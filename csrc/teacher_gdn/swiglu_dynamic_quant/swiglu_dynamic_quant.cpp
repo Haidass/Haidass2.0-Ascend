@@ -35,6 +35,9 @@ public:
     {
         for (uint32_t row = GetBlockIdx(); row < rows; row += GetBlockNum()) {
             ProcessRow(row);
+            if (row + GetBlockNum() < rows) {
+                PipeBarrier<PIPE_ALL>();
+            }
         }
     }
 
@@ -121,6 +124,7 @@ private:
             Mins(quantized, quantized, QUANT_MAX, TILE);
             LocalTensor<int8_t> output = yQueue_.AllocTensor<int8_t>();
             Cast(quantizedHalf, quantized, RoundMode::CAST_RINT, TILE);
+            PipeBarrier<PIPE_V>();
             Cast(output, quantizedHalf, RoundMode::CAST_RINT, TILE);
             yQueue_.EnQue(output);
             output = yQueue_.DeQue<int8_t>();
@@ -133,9 +137,10 @@ private:
     __aicore__ inline void ProcessRow(uint32_t row)
     {
         const float absmax = ComputeRow(row);
-        const float scale = absmax == 0.0f ? 1.0f : absmax / QUANT_MAX;
+        const float scale = absmax / QUANT_MAX;
+        const float safeScale = absmax > 0.0f ? scale : 1.0f;
         WriteScale(row, scale);
-        QuantizeRow(row, scale);
+        QuantizeRow(row, safeScale);
     }
 
     GlobalTensor<bfloat16_t> xGm_;

@@ -93,11 +93,11 @@ def mode_settings(args):
         model=model,
         tensor_parallel_size=tp,
         max_model_len=4096,
-        max_num_seqs=96,
-        max_num_batched_tokens=4096,
+        max_num_seqs=args.max_num_seqs,
+        max_num_batched_tokens=args.max_num_batched_tokens,
         enforce_eager=not graph,
         dtype="bfloat16",
-        gpu_memory_utilization=0.82,
+        gpu_memory_utilization=args.gpu_memory_utilization,
         seed=6400,
         distributed_executor_backend="mp",
         safetensors_load_strategy="eager",
@@ -106,6 +106,17 @@ def mode_settings(args):
     )
     if quantized:
         config["quantization"] = "ascend"
+    if args.speculative_tokens:
+        config["speculative_config"] = {
+            "method": "mtp",
+            "num_speculative_tokens": args.speculative_tokens,
+        }
+    if args.async_scheduling:
+        config["async_scheduling"] = True
+    if args.enable_static_kernel:
+        config["additional_config"] = {
+            "ascend_compilation_config": {"enable_static_kernel": True},
+        }
     if graph:
         config["mamba_cache_mode"] = "align"
         config["compilation_config"] = {
@@ -117,8 +128,8 @@ def mode_settings(args):
         if args.language_model_only:
             config["language_model_only"] = True
     if args.diagnostic_eager:
-        if args.mode != "opt_aclgraph_static":
-            raise ValueError("--diagnostic-eager is only valid with opt_aclgraph_static")
+        if args.mode not in ("opt_aclgraph_static", "opt_w8a8_tp1"):
+            raise ValueError("--diagnostic-eager is only valid with opt_aclgraph_static or opt_w8a8_tp1")
         config["enforce_eager"] = True
         config.pop("compilation_config", None)
         config.pop("cudagraph_metrics", None)
@@ -227,10 +238,33 @@ def run_offline(args, engine, output_dir):
 
     llm.generate([render(WARMUP_MESSAGES)], sampling, use_tqdm=False)
     prompts = [render(x) for x in requests_for(args.requests)]
-    start = time.perf_counter()
-    outputs = llm.generate(prompts, sampling, use_tqdm=False)
-    elapsed = time.perf_counter() - start
-    records = completion_records(outputs)
+    measured_runs = []
+    for run_index in range(1, args.measured_runs + 1):
+        print(f"BENCH_MEASURED_RUN_START={run_index}", flush=True)
+        start = time.perf_counter()
+        outputs = llm.generate(prompts, sampling, use_tqdm=False)
+        elapsed = time.perf_counter() - start
+        print(f"BENCH_MEASURED_RUN_END={run_index}", flush=True)
+        records = completion_records(outputs)
+        tokens = sum(x["completion_tokens"] for x in records)
+        latencies = offline_latencies(outputs)
+        ttft = offline_latencies(outputs, first_token=True)
+        measured_runs.append((records, {
+            "transport": "single_LLM_generate",
+            "requests": len(records),
+            "output_tokens": tokens,
+            "elapsed_s": elapsed,
+            "output_tok_s": tokens / elapsed,
+            "batch_latency_s": elapsed,
+            "request_latency_count": len(latencies),
+            "request_latency_mean_s": statistics.fmean(latencies) if latencies else None,
+            "request_latency_p50_s": percentile(latencies, 0.5),
+            "request_latency_p95_s": percentile(latencies, 0.95),
+            "ttft_p50_s": percentile(ttft, 0.5),
+            "ttft_p95_s": percentile(ttft, 0.95),
+            "mean_output_tokens_per_request": tokens / len(records),
+            "profiler": str(output_dir / "traces") if args.profile else None,
+        }))
     if args.profile:
         profile_prompts = prompts[:min(args.profile_requests, len(prompts))]
         llm.start_profile(profile_prefix=args.mode)
@@ -238,25 +272,7 @@ def run_offline(args, engine, output_dir):
             llm.generate(profile_prompts, sampling, use_tqdm=False)
         finally:
             llm.stop_profile()
-    tokens = sum(x["completion_tokens"] for x in records)
-    latencies = offline_latencies(outputs)
-    ttft = offline_latencies(outputs, first_token=True)
-    return records, {
-        "transport": "single_LLM_generate",
-        "requests": len(records),
-        "output_tokens": tokens,
-        "elapsed_s": elapsed,
-        "output_tok_s": tokens / elapsed,
-        "batch_latency_s": elapsed,
-        "request_latency_count": len(latencies),
-        "request_latency_mean_s": statistics.fmean(latencies) if latencies else None,
-        "request_latency_p50_s": percentile(latencies, 0.5),
-        "request_latency_p95_s": percentile(latencies, 0.95),
-        "ttft_p50_s": percentile(ttft, 0.5),
-        "ttft_p95_s": percentile(ttft, 0.95),
-        "mean_output_tokens_per_request": tokens / len(records),
-        "profiler": str(output_dir / "traces") if args.profile else None,
-    }
+    return measured_runs
 
 
 def http_json(base, path, payload=None, timeout=120):
@@ -410,10 +426,17 @@ def parse_args():
     parser.add_argument("--w8a8-model", default=W8A8_MODEL)
     parser.add_argument("--devices", help="ASCEND_RT_VISIBLE_DEVICES; default 0 for TP1, 0,1 for TP2")
     parser.add_argument("--requests", type=int, default=160, help="requests in one offline generate, or total HTTP requests")
+    parser.add_argument("--measured-runs", type=int, default=1, help="offline measured passes after one warmup")
     parser.add_argument("--concurrency", type=int, choices=(32, 64, 96), default=32)
     parser.add_argument("--max-tokens", type=int, default=24)
     parser.add_argument("--graph-mode", choices=("FULL_DECODE_ONLY", "PIECEWISE", "FULL_AND_PIECEWISE"), default="FULL_DECODE_ONLY")
     parser.add_argument("--capture-sizes", default="1,2,4,8,16,32,64,96")
+    parser.add_argument("--max-num-seqs", type=int, default=96)
+    parser.add_argument("--max-num-batched-tokens", type=int, default=4096)
+    parser.add_argument("--gpu-memory-utilization", type=float, default=0.82)
+    parser.add_argument("--async-scheduling", action="store_true")
+    parser.add_argument("--speculative-tokens", type=int, choices=(0, 1, 2, 3), default=0)
+    parser.add_argument("--enable-static-kernel", action="store_true")
     parser.add_argument("--language-model-only", action="store_true")
     parser.add_argument("--enable-prefix-caching", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--diagnostic-eager", action="store_true")
@@ -432,8 +455,12 @@ def parse_args():
 
 def main():
     args = parse_args()
-    if args.requests < 1 or args.max_tokens < 1 or args.profile_requests < 1:
-        raise ValueError("requests, max-tokens and profile-requests must be positive")
+    if args.requests < 1 or args.measured_runs < 1 or args.max_tokens < 1 or args.profile_requests < 1:
+        raise ValueError("requests, measured-runs, max-tokens and profile-requests must be positive")
+    if args.max_num_seqs < 1 or args.max_num_batched_tokens < 1:
+        raise ValueError("max-num-seqs and max-num-batched-tokens must be positive")
+    if not 0 < args.gpu_memory_utilization <= 1:
+        raise ValueError("gpu-memory-utilization must be in (0, 1]")
     engine = mode_settings(args)
     devices = args.devices or ("0" if engine["tensor_parallel_size"] == 1 else "0,1")
     os.environ["ASCEND_RT_VISIBLE_DEVICES"] = devices
@@ -454,16 +481,28 @@ def main():
         return
     if not Path(engine["model"]).is_dir():
         raise FileNotFoundError(f"model directory not found: {engine['model']}")
+    measured_runs = None
     if args.mode == "opt_async_http":
         records, metrics = run_http(args, engine, output_dir)
     else:
-        records, metrics = run_offline(args, engine, output_dir)
+        measured_runs = run_offline(args, engine, output_dir)
+        records, metrics = measured_runs[-1]
+        metrics = dict(metrics)
+        metrics["warmup_runs"] = 1
+        metrics["measured_run_count"] = len(measured_runs)
+        metrics["output_tok_s_median"] = statistics.median(x[1]["output_tok_s"] for x in measured_runs)
     result = {
         "mode": args.mode, "devices": devices, "engine": engine,
         "sampling": {"temperature": 0.0, "top_p": 1.0, "max_tokens": args.max_tokens},
         "metrics": metrics, "records": records,
     }
     add_parity(result, args, records)
+    if measured_runs is not None and len(measured_runs) > 1:
+        result["measured_runs"] = []
+        for index, (run_records, run_metrics) in enumerate(measured_runs, 1):
+            run_result = {"run": index, "metrics": run_metrics, "records": run_records}
+            add_parity(run_result, args, run_records)
+            result["measured_runs"].append(run_result)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     print(json.dumps({"output": str(output_path), **result["metrics"], "parity": result.get("parity")}, ensure_ascii=False, indent=2))

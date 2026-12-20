@@ -1,0 +1,88 @@
+{
+  "wave": "6",
+  "arm": "long-baseline",
+  "run": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase6/long-baseline/run_20261220_211430",
+  "raw_result": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase6/long-baseline/run_20261220_211430/model/opt_w8a8_tp1_n96/result.json",
+  "model": "/home/models/Qwen3.8-27B-w8a8",
+  "tensor_parallel_size": 1,
+  "use_gdn_opt": true,
+  "max_num_seqs": 96,
+  "gpu_memory_utilization": 0.82,
+  "language_model_only": true,
+  "mamba_cache_mode": "align",
+  "enable_prefix_caching": true,
+  "speculative_config": null,
+  "k": 0,
+  "max_tokens": 96,
+  "requests": 96,
+  "median_output_tok_s": 193.73074104385643,
+  "baseline_output_tok_s": 193.73074104385643,
+  "delta_output_tok_s": 0.0,
+  "delta_vs_baseline_pct": 0.0,
+  "measured_runs": [
+    {
+      "run": 1,
+      "requests": 96,
+      "output_tokens": 8048,
+      "elapsed_s": 52.81230815104209,
+      "output_tok_s": 152.38871925428614,
+      "request_latency_p50_s": 44.655606499058194,
+      "request_latency_p95_s": 52.440761729259975,
+      "ttft_p50_s": 15.549874186515808,
+      "no_mtp_parity": null
+    },
+    {
+      "run": 2,
+      "requests": 96,
+      "output_tokens": 7984,
+      "elapsed_s": 33.96395185799338,
+      "output_tok_s": 235.0727628334267,
+      "request_latency_p50_s": 26.12793682946358,
+      "request_latency_p95_s": 33.70719175058184,
+      "ttft_p50_s": 6.144365310668945,
+      "no_mtp_parity": null
+    }
+  ],
+  "mutual_pass_determinism": {
+    "exact_records": 2,
+    "compared_records": 96,
+    "record_count_match": true,
+    "matching_token_positions": 1805,
+    "total_token_positions": 8120,
+    "token_agreement_pct": 22.22906403940887
+  },
+  "deterministic": false,
+  "acceptance": null,
+  "capture": {
+    "requested_mode": "FULL_DECODE_ONLY",
+    "requested_capture_sizes": [
+      1,
+      4,
+      16,
+      32,
+      64,
+      96
+    ],
+    "aclgraph_capture_finished": true,
+    "aclgraph_replayed": true,
+    "graph_fallback_markers": [],
+    "zero_graph_fallback": true,
+    "gdn_weight_cache_active": true,
+    "gdn_prepare_active": true,
+    "gdn_prepare_capture": true,
+    "spec_decoding_metrics_seen": false
+  },
+  "hbm": {
+    "sample_count": 0,
+    "peak_hbm_gib": null,
+    "peak_hbm_pct": null,
+    "hbm_capacity_gib": null,
+    "peak_aicore_pct": 0,
+    "samples": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase6/long-baseline/run_20261220_211430/hbm.log"
+  },
+  "chinese_quality_16": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase6/long-baseline/run_20261220_211430/chinese_quality_16.json",
+  "quality_zero_garbling_count": 16,
+  "quality_automatic_pass_count": 16,
+  "log": "/mnt/data1/mzy/Haidass2.0-Ascend/teacher_opt/results/phase6/long-baseline/run_20261220_211430/model.log",
+  "passed": false
+}
